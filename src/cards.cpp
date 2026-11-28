@@ -229,6 +229,22 @@ QString Cards::preview(const QString &id, int grade) const {
     return tr("%1 y").arg(QString::number(days / 365.0, 'f', 1));
 }
 
+void Cards::putRecords(const QList<QVariantMap> &cards, const QStringList &removed) {
+    if (cards.isEmpty() && removed.isEmpty())
+        return;
+    for (const QString &id : removed)
+        if (const int i = indexOf(id); i >= 0)
+            m_cards.removeAt(i);
+    for (const QVariantMap &card : cards) {
+        const int i = indexOf(card.value("id").toString());
+        if (i >= 0)
+            m_cards[i] = card;
+        else
+            m_cards.append(card);
+    }
+    save();
+}
+
 void Cards::load() {
     QFile file(m_file);
     if (!file.open(QIODevice::ReadOnly))

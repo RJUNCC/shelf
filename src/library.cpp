@@ -112,6 +112,8 @@ void Library::flush() {
     QSaveFile file(m_dataDirectory + "/library.json");
     if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(root).toJson()) < 0 || !file.commit())
         setMessage(tr("Could not save the library: %1").arg(file.errorString()));
+    else
+        emit saved();
 }
 
 void Library::changed(bool viewToo) {
@@ -163,11 +165,17 @@ QString Library::addFile(const QString &path) {
     if (isNew)
         book["added"] = double(now());
 
-    const QString coverPath = m_coverDirectory + "/" + id + ".jpg";
-    if (!meta.cover.isNull()) {
-        const QImage cover = meta.cover.height() > 480
-                                 ? meta.cover.scaledToHeight(480, Qt::SmoothTransformation)
-                                 : meta.cover;
+    saveCover(book, meta.cover);
+
+    m_books.insert(id, book);
+    changed();
+    return id;
+}
+
+void Library::saveCover(QJsonObject &book, const QImage &image) const {
+    const QString coverPath = m_coverDirectory + "/" + book.value("id").toString() + ".jpg";
+    if (!image.isNull()) {
+        const QImage cover = image.height() > 480 ? image.scaledToHeight(480, Qt::SmoothTransformation) : image;
         // Re-saving replaces the file, so drop QML's cached image by bumping
         // a revision in the URL.
         if (cover.convertToFormat(QImage::Format_RGB32).save(coverPath, "JPG", 88))
@@ -176,10 +184,32 @@ QString Library::addFile(const QString &path) {
         QFile::remove(coverPath);
         book.remove("coverRevision");
     }
+}
 
+void Library::putRecord(const QString &id, const QJsonObject &record, bool refreshCover) {
+    QJsonObject book = record;
+    book["id"] = id;
+    const QString path = book.value("path").toString();
+    if ((refreshCover || !book.contains("coverRevision")) && QFileInfo::exists(path)) {
+        const BookMeta meta = BookMetaReader::read(path);
+        if (meta.error.isEmpty())
+            saveCover(book, meta.cover);
+    }
     m_books.insert(id, book);
     changed();
-    return id;
+}
+
+void Library::dropRecord(const QString &id) { remove(id); }
+
+void Library::setCollections(QStringList names) {
+    names.sort(Qt::CaseInsensitive);
+    if (names == m_collections)
+        return;
+    m_collections = names;
+    if (m_shelf.startsWith("collection:") && !m_collections.contains(m_shelf.mid(11)))
+        m_shelf = "all";
+    emit collectionsChanged();
+    changed();
 }
 
 int Library::addUrls(const QList<QUrl> &urls) {

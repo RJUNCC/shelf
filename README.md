@@ -167,7 +167,20 @@ An organized library and reader for EPUB and PDF books, built for Omarchy.
   has a delete button there (or right-click it), and the message that
   follows offers *Undo*. Books in a deleted collection stay in the library.
 - **Settings** (⚙ in the library panel, or Ctrl+,) in one window: local AI
-  and voices, backup and export, updates, and help.
+  and voices, sync, backup and export, updates, and help.
+- **Sync** (*Settings › Sync*): the same books, reading places, highlights,
+  notes, flashcards, outlines and workspaces on each of your computers,
+  through a folder that OneDrive, Google Drive, Dropbox or Syncthing already
+  keeps in sync (Shelf makes a `Shelf` folder inside the one you choose).
+  Choose the same cloud folder on each computer; changes go across within a
+  minute or so of each other. Books and slides are copied into the folder
+  once each, and a book that arrives from another computer is copied into
+  Shelf's `books` folder. Changes to different things on two computers
+  both survive; the same thing changed on both keeps the newer change.
+  Deleting a book or workspace deletes it on the others too (your own copy
+  of a book's file is never deleted). Voices, the local AI and settings
+  stay per computer. On Linux, keep the folder in sync with a client such
+  as `onedrive` or `rclone` first.
 - **Backups** (*Settings › Backup and export*): *Back up now* makes one file
   with your library, reading positions, highlights, notes, flashcards,
   workspaces, outlines and settings, optionally with the books themselves,
@@ -310,8 +323,14 @@ chat model works. Set `SHELF_OLLAMA_URL` to use Ollama on another address.
 - Text versions: `~/.local/share/shelf/text versions/`.
 - AI outlines: `~/.local/share/shelf/outlines/`, one file per book; the page
   text they were built from is cached in `~/.cache/shelf/text/`.
-- Books restored from a backup that weren't on this computer:
-  `~/.local/share/shelf/books/`.
+- Books restored from a backup or synced from another computer that weren't
+  on this computer: `~/.local/share/shelf/books/`.
+- Sync: the folder you choose and this computer's id in
+  `~/.config/shelf/sync.ini` (`%LOCALAPPDATA%\shelf-sync.ini` on Windows);
+  what sync last saw in
+  `~/.local/share/shelf/sync-state.json` (left out of backups). In the sync
+  folder, `devices/<computer>/` holds what each computer knows (only that
+  computer writes there) and `files/` the books and slides.
 - Backups: `~/Documents/Shelf backups/` unless you choose another folder.
 - Shelf's warning log: `~/.cache/shelf/shelf.log` (kept under about 1 MB).
 

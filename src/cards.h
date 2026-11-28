@@ -61,6 +61,13 @@ public:
 
     // Tests fix the clock.
     void setNow(qint64 ms) { m_now = ms; }
+    QString file() const { return m_file; }
+    // For sync: cards as stored, put back or taken out whole.
+    QVariantMap record(const QString &id) const {
+        const int i = indexOf(id);
+        return i < 0 ? QVariantMap() : m_cards[i];
+    }
+    void putRecords(const QList<QVariantMap> &cards, const QStringList &removed);
 
 signals:
     void changed();

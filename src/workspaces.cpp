@@ -122,6 +122,19 @@ bool Workspaces::save(const QString &id, QVariantMap workspace) {
     return true;
 }
 
+QVariantMap Workspaces::record(const QString &id) const {
+    QVariantMap w = load(id);
+    w.remove("id");
+    w.remove("updated");
+    return w;
+}
+
+void Workspaces::putRecord(const QString &id, const QVariantMap &workspace) {
+    if (id.isEmpty() || id.contains('/') || id.contains('\\') || id.contains(".."))
+        return;
+    save(id, workspace);
+}
+
 QVariantList Workspaces::list() const {
     QList<QVariantMap> all;
     for (const QString &id : QDir(m_directory).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {

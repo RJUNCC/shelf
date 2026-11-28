@@ -22,6 +22,7 @@
 #include "explainer.h"
 #include "voice.h"
 #include "backup.h"
+#include "sync.h"
 #include "diagnostics.h"
 #include <QThread>
 #include "updater.h"
@@ -101,9 +102,9 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
 #ifdef Q_OS_WIN
-    WindowsFilePicker picker, slidePicker, backupFolderPicker, backupFilePicker;
+    WindowsFilePicker picker, slidePicker, backupFolderPicker, backupFilePicker, syncFolderPicker;
 #else
-    PortalFilePicker picker, slidePicker, backupFolderPicker, backupFilePicker;
+    PortalFilePicker picker, slidePicker, backupFolderPicker, backupFilePicker, syncFolderPicker;
 #endif
     Library library({}, {}, &picker);
     Annotations annotations;
@@ -131,6 +132,7 @@ int main(int argc, char *argv[]) {
     Backup backup(&library, &backupFolderPicker, &backupFilePicker);
     backup.setRestored(restored);
     backup.setCards(&cards);
+    Sync sync(&library, &annotations, &cards, &workspaces, &outlines, &syncFolderPicker);
     Diagnostics diagnostics(&library, &ollama, &voice);
     QObject::connect(&app, &QGuiApplication::aboutToQuit, &library, &Library::flush);
 
@@ -156,6 +158,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("explainer", &explainer);
     engine.rootContext()->setContextProperty("voice", &voice);
     engine.rootContext()->setContextProperty("backup", &backup);
+    engine.rootContext()->setContextProperty("sync", &sync);
     engine.rootContext()->setContextProperty("diagnostics", &diagnostics);
     engine.rootContext()->setContextProperty("bookSearch", &bookSearch);
     // A finished outline brings OCR text that search should use.

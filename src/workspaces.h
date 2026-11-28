@@ -84,6 +84,13 @@ public:
     static QVariantList epubSections(const QString &path);
     static QVariantList pdfSections(const QString &path);
     QString folder(const QString &id) const;
+    QString directory() const { return m_directory; }
+
+    // For sync: a workspace's workspace.json as stored (without its id and
+    // when it changed), put back or taken out whole.
+    QVariantMap record(const QString &id) const;
+    void putRecord(const QString &id, const QVariantMap &workspace);
+    void dropRecord(const QString &id) { remove(id); }
 
 signals:
     void listChanged();

@@ -203,7 +203,7 @@ void Backup::make(bool includeBooks, bool automatic) {
     if (!books.isEmpty())
         args << "-h";   // the links to books become the books themselves
 #endif
-    args << "--exclude=" + dataName + "/voice" << "--exclude=*.part" << "--exclude=*.bak*"
+    args << "--exclude=" + dataName + "/voice" << "--exclude=" + dataName + "/sync-state.json" << "--exclude=" + dataName + "/sync.ini" << "--exclude=*.part" << "--exclude=*.bak*"
          << "-C" << staging->path() << "manifest.json";
     if (!books.isEmpty())
         args << "books";

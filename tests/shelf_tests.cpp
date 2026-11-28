@@ -20,6 +20,7 @@
 #include "cards.h"
 #include "voice.h"
 #include "backup.h"
+#include "sync.h"
 #include "explainer.h"
 #include "slides.h"
 #include "workspaces.h"
@@ -131,6 +132,242 @@ private slots:
 
     // Flashcards for Anki (HTML, MathJax delimiters, a deck per book) and
     // Quizlet (one plain line per card).
+    // Three computers and one cloud folder: everything travels, changes on
+    // either side meet, deletions go across, and rounds with nothing new
+    // write nothing.
+    void syncBetweenComputers() {
+        QTemporaryDir dir;
+        const QString cloud = dir.filePath("OneDrive");
+        QDir().mkpath(cloud);
+        QDir().mkpath(dir.filePath("away"));
+        const QString epub = writeEpub(dir.filePath("away/Biology.epub"), "Biology", "Campbell");
+        QByteArray original;
+        {
+            QFile f(epub);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            original = f.readAll();
+        }
+
+        struct Computer {
+            Library library;
+            Annotations notes;
+            Cards cards;
+            Workspaces workspaces;
+            Sync sync;
+            Computer(const QString &root)
+                : library(root + "/shelf", root + "/cache"), notes(root + "/shelf/annotations"),
+                  cards(root + "/shelf/cards.json"), workspaces(&library, nullptr, root + "/shelf/workspaces"),
+                  sync(&library, &notes, &cards, &workspaces, nullptr, nullptr, root + "/sync.ini") {}
+            QString onlyBook() const {
+                const auto records = library.records();
+                return records.size() == 1 ? records.begin().key() : QString();
+            }
+        };
+        Computer a(dir.filePath("a")), b(dir.filePath("b"));
+
+        // The first computer has a book with a place, a collection, a note,
+        // a card and a workspace whose slide links to the book.
+        const QString idA = a.library.addFile(epub);
+        a.library.saveProgress(idA, "epubcfi(/6/4!/4/2)", 0.42);
+        a.library.createCollection("Bio");
+        a.library.setInCollection(idA, "Bio", true);
+        const QString noteId = a.notes.add(idA, {{"kind", "highlight"}, {"location", "epubcfi(/6/4!/4/2)"},
+                                                 {"text", "Cells"}, {"note", "Know this"}, {"position", 0.1}});
+        QVERIFY(!a.cards.add(idA, "What is a cell?", "The unit of life").isEmpty());
+        const QString ws = a.workspaces.create("Course");
+        QDir().mkpath(a.workspaces.folder(ws) + "/decks");
+        {
+            QFile deck(a.workspaces.folder(ws) + "/decks/d1.pdf");
+            QVERIFY(deck.open(QIODevice::WriteOnly));
+            deck.write("%PDF-1.4 slides");
+        }
+        QVariantMap w = a.workspaces.record(ws);
+        w["books"] = QStringList{idA};
+        w["decks"] = QVariantList{QVariantMap{
+            {"id", "d1"}, {"title", "Week 1"}, {"kind", "pdf"}, {"file", "decks/d1.pdf"}, {"pdf", "decks/d1.pdf"},
+            {"slides", QVariantList{QVariantMap{{"title", "Intro"},
+                                                {"links", QVariantList{QVariantMap{{"bookId", idA}, {"target", "x"}}}}}}}}};
+        a.workspaces.putRecord(ws, w);
+
+        a.sync.setFolder(cloud);
+        QCOMPARE(a.sync.folder(), cloud + "/Shelf");
+        QVERIFY(a.sync.syncBlocking());
+        b.sync.setFolder(cloud);
+        QVERIFY(b.sync.syncBlocking());
+
+        // All of it arrived, with the book's ids made the second computer's own.
+        const QString idB = b.onlyBook();
+        QVERIFY(!idB.isEmpty());
+        const QJsonObject bookB = b.library.record(idB);
+        QCOMPARE(bookB.value("title").toString(), QString("Biology"));
+        QCOMPARE(bookB.value("progress").toDouble(), 0.42);
+        QCOMPARE(b.library.collections(), QStringList{"Bio"});
+        QCOMPARE(b.library.collectionMembers("Bio"), QStringList{idB});
+        const QString pathB = bookB.value("path").toString();
+        QVERIFY(pathB.startsWith(QFileInfo(dir.filePath("b/shelf/books")).canonicalFilePath()));
+        {
+            QFile f(pathB);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), original);
+        }
+        QCOMPARE(b.notes.list(idB).size(), 1);
+        QCOMPARE(b.notes.list(idB).first().toMap().value("note").toString(), QString("Know this"));
+        QCOMPARE(b.cards.list().size(), 1);
+        QCOMPARE(b.cards.list().first().toMap().value("bookId").toString(), idB);
+        const QVariantMap wsB = b.workspaces.record(ws);
+        QCOMPARE(wsB.value("name").toString(), QString("Course"));
+        QCOMPARE(wsB.value("books").toStringList(), QStringList{idB});
+        const QVariantMap deckB = wsB.value("decks").toList().first().toMap();
+        QCOMPARE(deckB.value("slides").toList().first().toMap().value("links").toList().first().toMap().value("bookId").toString(), idB);
+        QVERIFY(!deckB.contains("_blobs"));
+        QVERIFY(QFileInfo::exists(b.workspaces.folder(ws) + "/decks/d1.pdf"));
+
+        // Changes on both sides meet.
+        b.library.saveProgress(idB, "epubcfi(/6/8!/4/2)", 0.7);
+        b.notes.add(idB, {{"kind", "bookmark"}, {"location", "epubcfi(/6/8!/4/2)"}, {"position", 0.7}});
+        a.cards.add(idA, "Mitochondria?", "Powerhouse");
+        a.notes.update(idA, noteId, {{"note", "Know this well"}});
+        QVERIFY(a.sync.syncBlocking());
+        QVERIFY(b.sync.syncBlocking());
+        QVERIFY(a.sync.syncBlocking());
+        QCOMPARE(a.library.record(idA).value("progress").toDouble(), 0.7);
+        QCOMPARE(a.notes.list(idA).size(), 2);
+        QCOMPARE(b.cards.list().size(), 2);
+        QCOMPARE(b.notes.get(idB, noteId).value("note").toString(), QString("Know this well"));
+        QCOMPARE(a.library.record(idA).value("path").toString(), QFileInfo(epub).canonicalFilePath());
+
+        // Once they agree, rounds write nothing new to the cloud.
+        auto snapshot = [&]() {
+            QMap<QString, QByteArray> files;
+            QDirIterator it(cloud + "/Shelf/devices", {"*.json"}, QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QString path = it.next();
+                if (path.endsWith("device.json"))
+                    continue;
+                QFile f(path);
+                if (f.open(QIODevice::ReadOnly))
+                    files.insert(path, f.readAll());
+            }
+            return files;
+        };
+        QVERIFY(b.sync.syncBlocking());
+        const auto settled = snapshot();
+        QVERIFY(a.sync.syncBlocking());
+        QVERIFY(b.sync.syncBlocking());
+        QVERIFY(a.sync.syncBlocking());
+        QCOMPARE(snapshot(), settled);
+        QCOMPARE(QDir(cloud + "/Shelf/files").entryList(QDir::Files).size(), 2);   // the book and the deck, once each
+
+        // A third computer that already has the same book keeps its own copy
+        // and gets the rest.
+        QDir().mkpath(dir.filePath("c/mine"));
+        QVERIFY(QFile::copy(epub, dir.filePath("c/mine/Bio book.epub")));
+        Computer c(dir.filePath("c"));
+        const QString idC = c.library.addFile(dir.filePath("c/mine/Bio book.epub"));
+        c.sync.setFolder(cloud + "/Shelf");
+        QVERIFY(c.sync.syncBlocking());
+        QCOMPARE(c.library.records().size(), 1);
+        QCOMPARE(c.onlyBook(), idC);
+        QCOMPARE(c.library.record(idC).value("progress").toDouble(), 0.7);
+        QCOMPARE(c.notes.list(idC).size(), 2);
+        QVERIFY(!QFileInfo::exists(dir.filePath("c/shelf/books")) || QDir(dir.filePath("c/shelf/books")).isEmpty());
+
+        // Deleting goes across too; the copy sync made goes with it, the
+        // user's own file stays.
+        a.library.remove(idA);
+        a.workspaces.remove(ws);
+        QVERIFY(a.sync.syncBlocking());
+        QVERIFY(b.sync.syncBlocking());
+        QVERIFY(c.sync.syncBlocking());
+        QVERIFY(b.library.records().isEmpty());
+        QVERIFY(!QFileInfo::exists(pathB));
+        QVERIFY(b.workspaces.record(ws).isEmpty());
+        QVERIFY(c.library.records().isEmpty());
+        QVERIFY(QFileInfo::exists(dir.filePath("c/mine/Bio book.epub")));
+        // Notes outlive their book, as they do without sync.
+        QCOMPARE(b.notes.list(idB).size(), 2);
+
+        // A folder that's gone is reported, not treated as empty.
+        QDir(cloud).removeRecursively();
+        QVERIFY(!b.sync.syncBlocking());
+        QCOMPARE(b.sync.state(), QString("failed"));
+    }
+
+    // A book whose file hasn't reached the cloud yet waits for it; edits to
+    // different parts of one workspace on two computers both survive; and a
+    // backup's sync state from another computer is never trusted.
+    void syncWaitsAndMerges() {
+        QTemporaryDir dir;
+        const QString cloud = dir.filePath("Drive");
+        QDir().mkpath(cloud);
+        const QString epub = writeEpub(dir.filePath("Chem.epub"), "Chemistry", "Zumdahl");
+        struct Computer {
+            Library library;
+            Annotations notes;
+            Cards cards;
+            Workspaces workspaces;
+            Sync sync;
+            Computer(const QString &root)
+                : library(root + "/shelf", root + "/cache"), notes(root + "/shelf/annotations"),
+                  cards(root + "/shelf/cards.json"), workspaces(&library, nullptr, root + "/shelf/workspaces"),
+                  sync(&library, &notes, &cards, &workspaces, nullptr, nullptr, root + "/sync.ini") {}
+        };
+        Computer a(dir.filePath("a")), b(dir.filePath("b"));
+        const QString idA = a.library.addFile(epub);
+        const QString ws = a.workspaces.create("Chem 101");
+        QVariantMap w = a.workspaces.record(ws);
+        w["decks"] = QVariantList{
+            QVariantMap{{"id", "d1"}, {"title", "Atoms"}, {"kind", "pptx"}, {"slides", QVariantList{QVariantMap{{"title", "One"}}}}},
+            QVariantMap{{"id", "d2"}, {"title", "Bonds"}, {"kind", "pptx"}, {"slides", QVariantList{QVariantMap{{"title", "Two"}}}}}};
+        a.workspaces.putRecord(ws, w);
+        a.sync.setFolder(cloud);
+        QVERIFY(a.sync.syncBlocking());
+
+        // The book's file is still on its way.
+        const QStringList files = QDir(cloud + "/Shelf/files").entryList(QDir::Files);
+        QCOMPARE(files.size(), 1);
+        QVERIFY(QDir(cloud + "/Shelf/files").rename(files.first(), "../held"));
+        b.sync.setFolder(cloud);
+        QVERIFY(b.sync.syncBlocking());
+        QCOMPARE(b.sync.state(), QString("waiting"));
+        QCOMPARE(b.library.records().size(), 1);
+        const QString idB = b.library.records().begin().key();
+        QVERIFY(b.library.book(idB).value("missing").toBool());
+        QVERIFY(QDir(cloud + "/Shelf").rename("held", "files/" + files.first()));
+        QVERIFY(b.sync.syncBlocking());
+        QCOMPARE(b.sync.state(), QString("idle"));
+        QVERIFY(!b.library.book(idB).value("missing").toBool());
+        QCOMPARE(b.library.records().size(), 1);
+
+        // Two computers change different parts of the same workspace.
+        a.workspaces.setSlideNote(ws, "d1", 0, "From A");
+        b.workspaces.setSlideNote(ws, "d2", 0, "From B");
+        b.workspaces.rename(ws, "Chemistry 101");
+        QVERIFY(a.sync.syncBlocking());
+        QVERIFY(b.sync.syncBlocking());
+        QVERIFY(a.sync.syncBlocking());
+        for (Computer *x : {&a, &b}) {
+            const QVariantMap got = x->workspaces.record(ws);
+            QCOMPARE(got.value("name").toString(), QString("Chemistry 101"));
+            const QVariantList decks = got.value("decks").toList();
+            QCOMPARE(decks.size(), 2);
+            QCOMPARE(decks[0].toMap().value("slides").toList()[0].toMap().value("myNote").toString(), QString("From A"));
+            QCOMPARE(decks[1].toMap().value("slides").toList()[0].toMap().value("myNote").toString(), QString("From B"));
+        }
+
+        // A sync state that came with a backup from another computer starts
+        // over instead of deleting what it doesn't know about.
+        QVERIFY(QFile::remove(dir.filePath("b/shelf/sync-state.json")));
+        QVERIFY(QFile::copy(dir.filePath("a/shelf/sync-state.json"), dir.filePath("b/shelf/sync-state.json")));
+        Computer b2(dir.filePath("b"));
+        QVERIFY(b2.sync.syncBlocking());
+        QCOMPARE(b2.library.records().size(), 1);
+        QCOMPARE(b2.workspaces.record(ws).value("decks").toList().size(), 2);
+        QVERIFY(a.sync.syncBlocking());
+        QCOMPARE(a.library.records().size(), 1);
+        QVERIFY(a.library.records().contains(idA));
+    }
+
     void cardsExport() {
         const QVariantList list{
             QVariantMap{{"bookId", "b1"}, {"front", "What is $E$?"}, {"back", "Energy:\n$$E = mc^2$$ & <more>"}},

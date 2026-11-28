@@ -60,6 +60,12 @@ public:
     Q_INVOKABLE QVariantMap undo(const QString &bookId);
     Q_INVOKABLE QVariantMap redo(const QString &bookId);
 
+    // For sync: a book's annotations as stored, replaced whole (which
+    // forgets that book's undo history, as it no longer matches).
+    QJsonArray records(const QString &bookId) const { return load(bookId); }
+    void putRecords(const QString &bookId, const QJsonArray &items);
+    QString directory() const { return m_directory; }
+
 signals:
     void changed(const QString &bookId);
 

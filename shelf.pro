@@ -20,6 +20,7 @@ HEADERS += \
     src/explainer.h \
     src/voice.h \
     src/backup.h \
+    src/sync.h \
     src/diagnostics.h \
     src/workspaces.h \
     src/updater.h \
@@ -54,6 +55,7 @@ SOURCES += \
     src/explainer.cpp \
     src/voice.cpp \
     src/backup.cpp \
+    src/sync.cpp \
     src/diagnostics.cpp \
     src/workspaces.cpp \
     src/updater.cpp \

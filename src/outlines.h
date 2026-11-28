@@ -38,6 +38,9 @@ public:
     Q_INVOKABLE void generate(const QString &bookId, const QString &path, const QString &title);
     Q_INVOKABLE void cancel(const QString &bookId);
     Q_INVOKABLE void clear(const QString &bookId);
+    // For sync: the saved outline file changed underneath.
+    void reloadSaved(const QString &bookId);
+    QString directory() const { return m_dataDirectory; }
 
     // For tests: answer in place of the model, and skip OCR.
     using Ask = std::function<void(const QString &system, const QString &prompt, const QJsonObject &schema,

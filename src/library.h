@@ -9,6 +9,7 @@
 #include <QVariant>
 
 class FilePicker;
+class QImage;
 
 // The user's books: where they are, what they are called, how far along the
 // reader is, and which collections they belong to. Books stay where the user
@@ -93,6 +94,16 @@ public:
 
     // Writes any pending change now; also runs on destruction.
     void flush();
+    QString dataDirectory() const { return m_dataDirectory; }
+
+    // For sync: books as stored, put back or taken out whole. putRecord
+    // makes the cover too when the book's file is there and has none yet
+    // (or `refreshCover`).
+    QHash<QString, QJsonObject> records() const { return m_books; }
+    QJsonObject record(const QString &id) const { return m_books.value(id); }
+    void putRecord(const QString &id, const QJsonObject &book, bool refreshCover = false);
+    void dropRecord(const QString &id);
+    void setCollections(QStringList names);
 
     static QString idForPath(const QString &absolutePath);
 
@@ -101,6 +112,8 @@ signals:
     void collectionsChanged();
     void messageChanged();
     void settingsReset();
+    // library.json was written.
+    void saved();
     // A book arrived from outside (file manager, command line, drop) and
     // should be shown to the user.
     void openRequested(const QString &id);
@@ -113,6 +126,7 @@ private:
     void load();
     void changed(bool viewToo = true);
     void setMessage(const QString &message);
+    void saveCover(QJsonObject &book, const QImage &cover) const;
 
     QString m_dataDirectory;
     QString m_coverDirectory;

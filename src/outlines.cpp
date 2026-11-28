@@ -351,6 +351,14 @@ void Outlines::clear(const QString &bookId) {
     touch(bookId);
 }
 
+void Outlines::reloadSaved(const QString &bookId) {
+    if (!validId(bookId))
+        return;
+    m_saved.remove(bookId);
+    m_finished.remove(bookId);
+    touch(bookId);
+}
+
 void Outlines::save(const QString &bookId, const QVariantList &entries, bool complete) const {
     QJsonArray list;
     for (const QVariant &v : entries) {

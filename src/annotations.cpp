@@ -67,6 +67,14 @@ bool Annotations::save(const QString &bookId, const QJsonArray &items) {
     return true;
 }
 
+void Annotations::putRecords(const QString &bookId, const QJsonArray &items) {
+    if (!validId(bookId))
+        return;
+    m_undo.remove(bookId);
+    m_redo.remove(bookId);
+    save(bookId, items);
+}
+
 QVariantList Annotations::list(const QString &bookId) const {
     QList<QJsonObject> items;
     for (const auto &value : load(bookId))

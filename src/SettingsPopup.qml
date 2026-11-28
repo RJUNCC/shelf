@@ -4,7 +4,7 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 // All of Shelf's settings in one window: a list of sections on the left,
-// the chosen one on the right. openAt("ai" | "backup" | "about" | "help").
+// the chosen one on the right. openAt("ai" | "sync" | "backup" | "about" | "help").
 Popup {
     id: settings
     anchors.centerIn: Overlay.overlay
@@ -19,6 +19,7 @@ Popup {
 
     readonly property var sections: [
         { key: "ai", label: qsTr("Local AI and voices"), glyph: "✦" },
+        { key: "sync", label: qsTr("Sync"), glyph: "⇄" },
         { key: "backup", label: qsTr("Backup and export"), glyph: "⇪" },
         { key: "about", label: qsTr("Updates and about"), glyph: "ⓘ" },
         { key: "help", label: qsTr("Help"), glyph: "?" }
@@ -79,6 +80,7 @@ Popup {
                             visible: color.a > 0
                             color: modelData.key === "about" && (updater.state === "available" || updater.state === "installed") ? theme.accent
                                  : modelData.key === "ai" && ollama.status !== "ready" && ollama.status !== "checking" ? "#f5b347"
+                                 : modelData.key === "sync" && sync.state === "failed" ? "#ff8a80"
                                  : "transparent"
                         }
                     }
@@ -106,6 +108,7 @@ Popup {
                 anchors.rightMargin: 26
                 currentIndex: Math.max(0, settings.sections.findIndex(s => s.key === settings.current))
                 AiSettingsPage { id: aiPage; onCloseRequested: settings.close() }
+                SyncPage {}
                 BackupPage {}
                 AboutPage {}
                 HelpPage { onCloseRequested: settings.close() }

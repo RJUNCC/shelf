@@ -27,6 +27,7 @@
         <file alias="AboutPage.qml">AboutPage.qml</file>
         <file alias="SettingsPopup.qml">SettingsPopup.qml</file>
         <file alias="BackupPage.qml">BackupPage.qml</file>
+        <file alias="SyncPage.qml">SyncPage.qml</file>
         <file alias="HelpPage.qml">HelpPage.qml</file>
         <file alias="LibraryPage.qml">LibraryPage.qml</file>
         <file alias="Main.qml">Main.qml</file>
