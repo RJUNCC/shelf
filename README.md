@@ -230,7 +230,7 @@ reads EPUBs and PDFs, and sends reading places, renames, collections and
 stay on the phone for reading offline. No App Store, nothing to pay.
 
 It lives in `phone/` (plain JavaScript, no build step). `node --test
-phone/test` checks it, including against the desktop's own sync code once
+'phone/test/*.test.mjs'` checks it, including against the desktop's own sync code once
 `build/tests/shelf_tests` is built; `node phone/dev/server.mjs <Shelf folder>`
 serves it at `http://localhost:8765/?drive=local` with a local folder in
 place of OneDrive.

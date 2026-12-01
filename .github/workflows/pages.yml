@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: 22
       - name: Test
-        run: node --test phone/test
+        run: node --test 'phone/test/*.test.mjs'
       - name: Site
         run: |
           mkdir _site
