@@ -287,6 +287,22 @@ private slots:
         QCOMPARE(sorted.size(), 1);
     }
 
+    // A package built against a newer Qt than this computer has is refused
+    // before it's installed (it would install and then not start).
+    void updatesNeedTheirQt() {
+        const QString pkginfo = "pkgname = shelf\npkgver = 0.4.1-1\ndepend = zlib\ndepend = qt6-base>=6.12.0\n"
+                                "depend = qt6-webengine>=6.12.1\n";
+        QHash<QString, QString> here{{"qt6-base", "6.12.0-3"}, {"qt6-webengine", "6.11.2-2"}};
+        auto installed = [&](const QString &name) { return here.value(name); };
+        const QString unmet = Updater::unmetRequirement(pkginfo, installed);
+        QVERIFY(unmet.contains("qt6-webengine 6.12.1"));
+        QVERIFY(unmet.contains("6.11.2-2"));
+        here["qt6-webengine"] = "6.12.1-1";
+        QVERIFY(Updater::unmetRequirement(pkginfo, installed).isEmpty());
+        here.remove("qt6-base");
+        QVERIFY(Updater::unmetRequirement(pkginfo, installed).contains("none"));
+    }
+
     void titleFallsBackToFileName() {
         QTemporaryDir dir;
         const QString epub = writeEpub(dir.filePath("Untitled Thing.epub"), "", "");

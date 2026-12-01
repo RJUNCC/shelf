@@ -85,6 +85,20 @@ int Updater::compareVersions(const QString &a, const QString &b) {
     return QVersionNumber::compare(clean(a), clean(b));
 }
 
+QString Updater::unmetRequirement(const QString &pkginfo, const std::function<QString(const QString &)> &installed) {
+    static const QRegularExpression line(QStringLiteral("^depend = ([a-z0-9@._+-]+)>=(\\S+)$"),
+                                         QRegularExpression::MultilineOption);
+    for (auto it = line.globalMatch(pkginfo); it.hasNext();) {
+        const auto m = it.next();
+        const QString have = installed(m.captured(1));
+        if (have.isEmpty() || compareVersions(have, m.captured(2)) < 0)
+            return tr("This version needs %1 %2 or newer, and this computer has %3. Update the system "
+                      "(sudo pacman -Syu) and try again; until then Shelf stays as it is.")
+                .arg(m.captured(1), m.captured(2), have.isEmpty() ? tr("none") : have);
+    }
+    return {};
+}
+
 Updater::Release Updater::parseRelease(const QByteArray &json) {
     Release r;
     const QJsonObject o = QJsonDocument::fromJson(json).object();
@@ -270,6 +284,25 @@ void Updater::installFile(const QString &path) {
     }
     QCoreApplication::quit();
 #else
+    // A package built against a newer Qt than this computer has would
+    // install fine and then not start, so that's checked first.
+    {
+        QProcess info;
+        info.start("bsdtar", {"-xOf", path, ".PKGINFO"});
+        if (info.waitForFinished(15000) && info.exitCode() == 0) {
+            const QString unmet = unmetRequirement(QString::fromUtf8(info.readAllStandardOutput()), [](const QString &name) {
+                QProcess q;
+                q.start("pacman", {"-Q", name});
+                if (!q.waitForFinished(5000) || q.exitCode() != 0)
+                    return QString();
+                return QString::fromUtf8(q.readAllStandardOutput()).simplified().section(' ', 1, 1);
+            });
+            if (!unmet.isEmpty()) {
+                setState("failed", unmet);
+                return;
+            }
+        }
+    }
     // pkexec asks for the password in the desktop's own dialog.
     auto *process = new QProcess(this);
     connect(process, &QProcess::finished, this, [this, process](int code, QProcess::ExitStatus status) {

@@ -4,7 +4,11 @@ pkgrel=1
 pkgdesc='An organized library and reader for EPUB and PDF books'
 arch=('x86_64' 'aarch64')
 license=('MIT' 'MPL-2.0' 'OFL-1.1')
-depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-webengine' 'qt6-webchannel' 'qt6-svg' 'zlib' 'xdg-desktop-portal')
+# Shelf runs on the Qt it was built with or a newer one, never an older one
+# (it may call what an older Qt lacks), so it asks for at least that.
+_atleast() { local v; v=$(pacman -Q "$1" 2>/dev/null | awk '{print $2}'); v=${v%-*}; printf '%s' "$1${v:+>=$v}"; }
+depends=("$(_atleast qt6-base)" "$(_atleast qt6-declarative)" "$(_atleast qt6-wayland)" "$(_atleast qt6-webengine)"
+         "$(_atleast qt6-webchannel)" "$(_atleast qt6-svg)" 'zlib' 'xdg-desktop-portal')
 optdepends=('ollama: AI outlines for PDFs without one (or ollama-cuda / ollama-rocm)'
             'tesseract: read scanned pages that have no text when building outlines'
             'tesseract-data-eng: English for tesseract')

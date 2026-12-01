@@ -71,6 +71,10 @@ public:
     // The asset to install on this kind of system: "arch" (pacman
     // packages for `cpu`) or "windows" (the installer).
     static int pickAsset(const QList<Asset> &assets, const QString &system, const QString &cpu);
+    // What a pacman package needs that this computer has too old (from the
+    // package's .PKGINFO, "depend = name>=version" lines), as a sentence for
+    // the user, or empty. `installed(name)` gives the version installed here.
+    static QString unmetRequirement(const QString &pkginfo, const std::function<QString(const QString &)> &installed);
 
 signals:
     void changed();
