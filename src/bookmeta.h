@@ -22,4 +22,10 @@ BookMeta read(const QString &path);
 BookMeta readEpub(const QString &path);
 BookMeta readPdf(const QString &path);
 
+// A few hundred characters about what a book is, for sorting it: an EPUB's
+// description and subjects, or a PDF's subject and keywords and the start
+// of its text. Empty when there is nothing to go by. Safe off the main
+// thread.
+QString about(const QString &path, int chars = 400);
+
 } // namespace BookMetaReader

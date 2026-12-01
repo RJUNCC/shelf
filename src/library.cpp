@@ -160,8 +160,11 @@ QString Library::addFile(const QString &path) {
     book["id"] = id;
     book["path"] = absolute;
     book["format"] = meta.format;
-    book["title"] = meta.title.isEmpty() ? info.completeBaseName() : meta.title;
-    book["author"] = meta.author;
+    // A name the user gave stays.
+    if (!book.value("edited").toBool()) {
+        book["title"] = meta.title.isEmpty() ? info.completeBaseName() : meta.title;
+        book["author"] = meta.author;
+    }
     if (isNew)
         book["added"] = double(now());
 
@@ -169,7 +172,29 @@ QString Library::addFile(const QString &path) {
 
     m_books.insert(id, book);
     changed();
+    if (isNew)
+        emit bookAdded(id);
     return id;
+}
+
+void Library::editBook(const QString &id, const QString &title, const QString &author) {
+    if (!m_books.contains(id))
+        return;
+    QJsonObject &book = m_books[id];
+    if (title.trimmed().isEmpty()) {
+        book.remove("edited");
+        const QString path = book.value("path").toString();
+        const BookMeta meta = BookMetaReader::read(path);
+        if (meta.error.isEmpty()) {
+            book["title"] = meta.title.isEmpty() ? QFileInfo(path).completeBaseName() : meta.title;
+            book["author"] = meta.author;
+        }
+    } else {
+        book["title"] = title.trimmed();
+        book["author"] = author.trimmed();
+        book["edited"] = true;
+    }
+    changed();
 }
 
 void Library::saveCover(QJsonObject &book, const QImage &image) const {
@@ -503,6 +528,45 @@ int Library::addToCollection(const QStringList &ids, const QString &name) {
     if (added > 0)
         changed();
     return added;
+}
+
+void Library::setBookCollections(const QVariantMap &collectionsById) {
+    bool any = false, newCollection = false;
+    for (auto it = collectionsById.begin(); it != collectionsById.end(); ++it) {
+        if (!m_books.contains(it.key()))
+            continue;
+        QStringList names;
+        for (const QString &name : it.value().toStringList()) {
+            const QString trimmed = name.trimmed();
+            if (trimmed.isEmpty())
+                continue;
+            // An existing collection matches whatever its case.
+            QString collection = trimmed;
+            for (const QString &c : std::as_const(m_collections))
+                if (c.compare(trimmed, Qt::CaseInsensitive) == 0)
+                    collection = c;
+            if (!m_collections.contains(collection)) {
+                m_collections << collection;
+                newCollection = true;
+            }
+            if (!names.contains(collection))
+                names << collection;
+        }
+        const QStringList before = m_books[it.key()].value("collections").toVariant().toStringList();
+        if (names == before)
+            continue;
+        if (names.isEmpty())
+            m_books[it.key()].remove("collections");
+        else
+            m_books[it.key()]["collections"] = QJsonArray::fromStringList(names);
+        any = true;
+    }
+    if (newCollection) {
+        m_collections.sort(Qt::CaseInsensitive);
+        emit collectionsChanged();
+    }
+    if (any || newCollection)
+        changed();
 }
 
 void Library::setFinishedMany(const QStringList &ids, bool finished) {

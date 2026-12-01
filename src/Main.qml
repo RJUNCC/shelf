@@ -186,6 +186,8 @@ ApplicationWindow {
         })
     }
     function openAiSettings() { settingsPopup.openAt("ai") }
+    function editBook(book) { editBookDialog.openFor(book) }
+    function openSorter() { sortPopup.start() }
     // Settings, at a section: "ai", "backup", "about" or "help".
     function openSettings(section) { settingsPopup.openAt(section) }
     function openReview() { reviewPopup.open() }
@@ -562,6 +564,17 @@ ApplicationWindow {
             function onFound(version) { win.showToast(qsTr("Shelf %1 is available: see Settings › Updates and about.").arg(version)) }
         }
         PracticePopup { id: practicePopup }
+        SortPopup { id: sortPopup }
+        EditBookDialog { id: editBookDialog }
+        // A new book sorted on its own: say where, with Undo.
+        Connections {
+            target: sorter
+            function onAutoSorted(count, title, collection) {
+                win.showToast(count === 1 ? qsTr("Put “%1” in %2.").arg(title).arg(collection)
+                                          : qsTr("Sorted %n new book(s) into collections.", "", count),
+                              qsTr("Undo"), () => sorter.undo())
+            }
+        }
 
         Toast {
             id: toast

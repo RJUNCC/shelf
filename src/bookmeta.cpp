@@ -8,6 +8,8 @@
 #include <QHash>
 #include <QPainter>
 #include <QPdfDocument>
+#include <QPdfSelection>
+#include <QRegularExpression>
 #include <QUrl>
 #include <QXmlStreamReader>
 
@@ -153,3 +155,53 @@ BookMeta BookMetaReader::readPdf(const QString &path) {
     }
     return meta;
 }
+
+QString BookMetaReader::about(const QString &path, int chars) {
+    QStringList parts;
+    if (detectFormat(path) == "epub") {
+        ZipReader zip(path);
+        QString opfPath;
+        {
+            QXmlStreamReader xml(zip.read("META-INF/container.xml"));
+            while (!xml.atEnd() && opfPath.isEmpty())
+                if (xml.readNext() == QXmlStreamReader::StartElement && xml.name() == u"rootfile")
+                    opfPath = xml.attributes().value("full-path").toString();
+        }
+        QXmlStreamReader xml(opfPath.isEmpty() ? QByteArray() : zip.read(opfPath));
+        QStringList subjects;
+        while (!xml.atEnd()) {
+            if (xml.readNext() != QXmlStreamReader::StartElement)
+                continue;
+            if (xml.name() == u"subject")
+                subjects << collapseSpace(xml.readElementText(QXmlStreamReader::IncludeChildElements));
+            else if (xml.name() == u"description") {
+                // Descriptions are often HTML, escaped or not.
+                QString text = xml.readElementText(QXmlStreamReader::IncludeChildElements);
+                text.replace(QRegularExpression("<[^>]*>"), " ");
+                parts << collapseSpace(text);
+            }
+        }
+        subjects.removeAll(QString());
+        if (!subjects.isEmpty())
+            parts.prepend(tr("Subjects: %1").arg(subjects.join(", ")));
+    } else {
+        QPdfDocument document;
+        if (document.load(path) != QPdfDocument::Error::None)
+            return {};
+        for (auto field : {QPdfDocument::MetaDataField::Subject, QPdfDocument::MetaDataField::Keywords}) {
+            const QString text = collapseSpace(document.metaData(field).toString());
+            if (!text.isEmpty())
+                parts << text;
+        }
+        QString text;
+        for (int page = 0; page < std::min(document.pageCount(), 4) && text.size() < chars; ++page)
+            text += " " + collapseSpace(document.getAllText(page).text());
+        if (!text.trimmed().isEmpty())
+            parts << text.trimmed();
+    }
+    QString all = parts.join(" — ");
+    if (all.size() > chars)
+        all = all.left(chars).trimmed() + "…";
+    return all;
+}
+

@@ -28,6 +28,8 @@
         <file alias="SettingsPopup.qml">SettingsPopup.qml</file>
         <file alias="BackupPage.qml">BackupPage.qml</file>
         <file alias="SyncPage.qml">SyncPage.qml</file>
+        <file alias="SortPopup.qml">SortPopup.qml</file>
+        <file alias="EditBookDialog.qml">EditBookDialog.qml</file>
         <file alias="HelpPage.qml">HelpPage.qml</file>
         <file alias="LibraryPage.qml">LibraryPage.qml</file>
         <file alias="Main.qml">Main.qml</file>

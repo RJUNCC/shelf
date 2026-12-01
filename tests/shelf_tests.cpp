@@ -21,6 +21,7 @@
 #include "voice.h"
 #include "backup.h"
 #include "sync.h"
+#include "sorter.h"
 #include "explainer.h"
 #include "slides.h"
 #include "workspaces.h"
@@ -121,6 +122,156 @@ private slots:
 
         QVERIFY(library.addFile(dir.filePath("missing.epub")).isEmpty());
         QVERIFY(!library.message().isEmpty());
+    }
+
+    // A name the user gives a book stays through adding its file again and
+    // a restart; an empty title brings the book's own back.
+    void renamingBooks() {
+        QTemporaryDir dir;
+        const QString epub = writeEpub(dir.filePath("b.epub"), "Book", "Author");
+        QString id;
+        {
+            Library library(dir.filePath("data"), dir.filePath("cache"));
+            id = library.addFile(epub);
+            QSignalSpy added(&library, &Library::bookAdded);
+            library.editBook(id, "  My Book ", "Me");
+            QCOMPARE(library.addFile(epub), id);
+            QCOMPARE(added.size(), 0);   // not new
+            QCOMPARE(library.book(id)["title"].toString(), QString("My Book"));
+        }
+        Library library(dir.filePath("data"), dir.filePath("cache"));
+        QCOMPARE(library.book(id)["title"].toString(), QString("My Book"));
+        QCOMPARE(library.book(id)["author"].toString(), QString("Me"));
+        library.setSort("title");
+        library.setSearch("my book");
+        QCOMPARE(library.books().size(), 1);
+        library.editBook(id, "", "");
+        QCOMPARE(library.book(id)["title"].toString(), QString("Book"));
+        QCOMPARE(library.book(id)["author"].toString(), QString("Author"));
+        QVERIFY(!library.book(id).contains("edited"));
+    }
+
+    // The AI sorter, with a stand-in for the model: names are matched to the
+    // user's collections, books that fit none go to Unsorted or into
+    // collections the model names (reused across batches), a sort keeps
+    // collections it wasn't sorting into, and undo puts everything back.
+    void sortingIntoCollections() {
+        QTemporaryDir dir;
+        Library library(dir.filePath("data"), dir.filePath("cache"));
+        Sorter sorter(&library);
+        QStringList ids;
+        for (int i = 0; i < 20; ++i)
+            ids << library.addFile(writeEpub(dir.filePath(QString("b%1.epub").arg(i)), QString("Book %1").arg(i), "A"));
+        library.createCollection("Favourites");
+        library.setInCollection(ids[0], "Favourites", true);
+        // The model: books 0-4 are biology, 5-9 history, the rest whatever
+        // `others` says. Records the collections each prompt offered.
+        QString others = "Poetry";
+        QStringList offered;
+        int asked = 0;
+        sorter.setAsk([&](const QString &, const QString &prompt, const QJsonObject &schema, const Sorter::Reply &done) {
+            ++asked;
+            offered << prompt.section("Books:", 0, 0);
+            QJsonArray books;
+            static const QRegularExpression line("^(\\d+)\\. Book (\\d+)", QRegularExpression::MultilineOption);
+            auto it = line.globalMatch(prompt);
+            while (it.hasNext()) {
+                const auto m = it.next();
+                const int book = m.captured(2).toInt();
+                const QString name = book < 5 ? " biology " : book < 10 ? "\"History\"" : others;
+                books.append(QJsonObject{{"n", m.captured(1).toInt()}, {"collection", name}});
+            }
+            Q_UNUSED(schema);
+            QTimer::singleShot(0, [done, books]() { done(QJsonDocument(QJsonObject{{"books", books}}).toJson(), {}); });
+        });
+
+        // Into the user's list, leftovers to Unsorted; the schema only allows those.
+        QCOMPARE(Sorter::schema({"Biology", "History"}, "unsorted").value("properties").toObject().value("books")
+                     .toObject().value("items").toObject().value("properties").toObject().value("collection")
+                     .toObject().value("enum").toArray().size(), 3);
+        sorter.start({"Biology", "History", "unsorted"}, ids, "unsorted");
+        QCOMPARE(sorter.state(), QString("sorting"));
+        QTRY_COMPARE(sorter.state(), QString("review"));
+        QCOMPARE(asked, 2);   // 20 books, 15 a batch
+        QCOMPARE(sorter.done(), 20);
+        QCOMPARE(sorter.targets(), (QStringList{"Biology", "History", "Unsorted"}));
+        QHash<QString, QString> proposed;
+        for (const QVariant &v : sorter.proposal())
+            proposed.insert(v.toMap().value("id").toString(), v.toMap().value("collection").toString());
+        QCOMPARE(proposed.value(ids[3]), QString("Biology"));
+        QCOMPARE(proposed.value(ids[7]), QString("History"));
+        QCOMPARE(proposed.value(ids[15]), QString("Unsorted"));
+        QCOMPARE(sorter.proposal().last().toMap().value("collection").toString(), QString("Unsorted"));
+        QVERIFY(!sorter.proposal().first().toMap().value("isNew").toBool());   // the user's own name
+
+        // The user moves one and skips one, then applies.
+        QVariantList assignments;
+        for (auto it = proposed.begin(); it != proposed.end(); ++it) {
+            QString c = it.value();
+            if (it.key() == ids[12])
+                c = "Biology";
+            if (it.key() == ids[13])
+                c = "";
+            assignments << QVariantMap{{"id", it.key()}, {"collection", c}};
+        }
+        QCOMPARE(sorter.apply(assignments), 19);
+        QCOMPARE(sorter.state(), QString());
+        QCOMPARE(library.collectionMembers("Biology").size(), 6);
+        QCOMPARE(library.collectionMembers("Unsorted").size(), 8);
+        QCOMPARE(library.book(ids[0])["collections"].toStringList(), (QStringList{"Favourites", "Biology"}));
+        QVERIFY(library.book(ids[13])["collections"].toStringList().isEmpty());
+        QVERIFY(sorter.canUndo());
+
+        // Sorting all again puts the leftovers into collections the model
+        // names; one book each among those sorted into, Favourites stays.
+        others = "poetry.";
+        offered.clear();
+        sorter.start({"Biology", "History"}, sorter.bookIds(false), "invent");
+        QTRY_COMPARE(sorter.state(), QString("review"));
+        QVERIFY(!offered[0].contains("- Poetry"));
+        QVERIFY(offered[1].contains("- Poetry"));   // a name made up earlier is offered again
+        QCOMPARE(sorter.targets(), (QStringList{"Biology", "History", "Poetry"}));
+        for (const QVariant &v : sorter.proposal())
+            QCOMPARE(v.toMap().value("isNew").toBool(), v.toMap().value("collection").toString() == "Poetry");
+        QVariantList again;
+        for (const QVariant &v : sorter.proposal())
+            again << QVariantMap{{"id", v.toMap().value("id")}, {"collection", v.toMap().value("collection")}};
+        sorter.apply(again);
+        QCOMPARE(library.book(ids[15])["collections"].toStringList(), QStringList{"Poetry"});   // out of Unsorted
+        QCOMPARE(library.book(ids[0])["collections"].toStringList(), (QStringList{"Favourites", "Biology"}));
+        QCOMPARE(library.book(ids[12])["collections"].toStringList(), QStringList{"Poetry"});
+        sorter.undo();
+        QCOMPARE(library.book(ids[15])["collections"].toStringList(), QStringList{"Unsorted"});
+        QCOMPARE(library.book(ids[12])["collections"].toStringList(), QStringList{"Biology"});
+        QVERIFY(!library.collections().contains("Poetry"));
+        QVERIFY(!sorter.canUndo());
+
+        // Cancelling throws the answer away.
+        sorter.start({"Biology"}, ids, "unsorted");
+        sorter.cancel();
+        QTest::qWait(100);
+        QCOMPARE(sorter.state(), QString());
+        QVERIFY(sorter.proposal().isEmpty());
+
+        // New books: sorted on their own when the setting is on.
+        QSignalSpy sorted(&sorter, &Sorter::autoSorted);
+        library.addFile(writeEpub(dir.filePath("off.epub"), "Book 2", "A"));
+        QTest::qWait(100);
+        QCOMPARE(sorted.size(), 0);
+        library.setSetting("sort:newBooks", true);
+        const QString fresh = library.addFile(writeEpub(dir.filePath("new.epub"), "Book 3", "A"));
+        QTRY_COMPARE(sorted.size(), 1);
+        QCOMPARE(sorted.first().at(0).toInt(), 1);
+        QCOMPARE(sorted.first().at(2).toString(), QString("Biology"));
+        QCOMPARE(library.book(fresh)["collections"].toStringList(), QStringList{"Biology"});
+        sorter.undo();
+        QVERIFY(library.book(fresh)["collections"].toStringList().isEmpty());
+        // Books sync brings aren't sorted again.
+        QJsonObject synced = library.record(fresh);
+        synced["path"] = dir.filePath("elsewhere.epub");
+        library.putRecord("synced", synced);
+        QTest::qWait(100);
+        QCOMPARE(sorted.size(), 1);
     }
 
     void titleFallsBackToFileName() {
@@ -227,6 +378,7 @@ private slots:
         b.notes.add(idB, {{"kind", "bookmark"}, {"location", "epubcfi(/6/8!/4/2)"}, {"position", 0.7}});
         a.cards.add(idA, "Mitochondria?", "Powerhouse");
         a.notes.update(idA, noteId, {{"note", "Know this well"}});
+        a.library.editBook(idA, "Cell Biology", "N. Campbell");
         QVERIFY(a.sync.syncBlocking());
         QVERIFY(b.sync.syncBlocking());
         QVERIFY(a.sync.syncBlocking());
@@ -234,6 +386,9 @@ private slots:
         QCOMPARE(a.notes.list(idA).size(), 2);
         QCOMPARE(b.cards.list().size(), 2);
         QCOMPARE(b.notes.get(idB, noteId).value("note").toString(), QString("Know this well"));
+        QCOMPARE(b.library.record(idB).value("title").toString(), QString("Cell Biology"));
+        QCOMPARE(b.library.record(idB).value("author").toString(), QString("N. Campbell"));
+        QVERIFY(b.library.record(idB).value("edited").toBool());
         QCOMPARE(a.library.record(idA).value("path").toString(), QFileInfo(epub).canonicalFilePath());
 
         // Once they agree, rounds write nothing new to the cloud.

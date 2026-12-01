@@ -69,6 +69,10 @@ public:
     Q_INVOKABLE void saveProgress(const QString &id, const QString &location, double progress);
     Q_INVOKABLE void setFinished(const QString &id, bool finished);
     Q_INVOKABLE void remove(const QString &id);
+    // Renames a book here and on the user's other computers; adding its
+    // file again keeps the new name. An empty title goes back to the
+    // title and author the book gives itself.
+    Q_INVOKABLE void editBook(const QString &id, const QString &title, const QString &author);
 
     Q_INVOKABLE bool createCollection(const QString &name);
     Q_INVOKABLE void deleteCollection(const QString &name);
@@ -81,6 +85,9 @@ public:
     Q_INVOKABLE int addToCollection(const QStringList &ids, const QString &name);
     Q_INVOKABLE void setFinishedMany(const QStringList &ids, bool finished);
     Q_INVOKABLE void removeMany(const QStringList &ids);
+    // Sets each listed book's collections to exactly these names (creating
+    // the collections that don't exist yet), saving once. For sorting.
+    Q_INVOKABLE void setBookCollections(const QVariantMap &collectionsById);
 
     Q_INVOKABLE QVariant setting(const QString &key, const QVariant &fallback = {}) const;
     Q_INVOKABLE void setSetting(const QString &key, const QVariant &value);
@@ -117,6 +124,8 @@ signals:
     // A book arrived from outside (file manager, command line, drop) and
     // should be shown to the user.
     void openRequested(const QString &id);
+    // A book the user added for the first time (not one sync brought).
+    void bookAdded(const QString &id);
 
 public slots:
     void openExternal(const QString &path);

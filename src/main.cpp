@@ -23,6 +23,7 @@
 #include "voice.h"
 #include "backup.h"
 #include "sync.h"
+#include "sorter.h"
 #include "diagnostics.h"
 #include <QThread>
 #include "updater.h"
@@ -133,6 +134,8 @@ int main(int argc, char *argv[]) {
     backup.setRestored(restored);
     backup.setCards(&cards);
     Sync sync(&library, &annotations, &cards, &workspaces, &outlines, &syncFolderPicker);
+    Sorter sorter(&library);
+    sorter.setOllama(&ollama);
     Diagnostics diagnostics(&library, &ollama, &voice);
     QObject::connect(&app, &QGuiApplication::aboutToQuit, &library, &Library::flush);
 
@@ -159,6 +162,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("voice", &voice);
     engine.rootContext()->setContextProperty("backup", &backup);
     engine.rootContext()->setContextProperty("sync", &sync);
+    engine.rootContext()->setContextProperty("sorter", &sorter);
     engine.rootContext()->setContextProperty("diagnostics", &diagnostics);
     engine.rootContext()->setContextProperty("bookSearch", &bookSearch);
     // A finished outline brings OCR text that search should use.

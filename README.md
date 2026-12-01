@@ -18,6 +18,15 @@ An organized library and reader for EPUB and PDF books, built for Omarchy.
 - **PDF reader** on Qt's own PDF engine: scroll through the pages or turn them
   one at a time, side to side or top to bottom, with a scroll speed of your
   choosing, plus zoom, find, and a page box to jump straight to a page.
+- **Rename books.** Right-click a book › *Edit details…* to change the title
+  and author Shelf shows. The file isn't touched, adding the file again keeps
+  the new name, and the rename syncs to your other computers.
+- **Sort into collections with AI** (*Sort…* in the library): list the
+  collections you want, and the local AI puts each book in the one it fits
+  best. Books that fit none go to *Unsorted*, or into new collections it
+  names, whichever you choose. You see where every book would go and can
+  change any before applying, with *Undo* after. Optionally, new books are
+  sorted as you add them.
 - **Select several books** (the *Select* button, Ctrl-click, Shift-click, or
   Ctrl+A) to add them to a new or existing collection at once, mark them
   finished, or remove them.

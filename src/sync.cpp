@@ -559,8 +559,11 @@ bool Round::readLocal() {
             st.books.insert(cid, lid);
             localToCid.insert(lid, cid);
         }
-        observed.insert("b/" + cid, QJsonObject{{"title", book.value("title")}, {"author", book.value("author")},
-                                                {"format", book.value("format")}, {"added", book.value("added")}});
+        QJsonObject about{{"title", book.value("title")}, {"author", book.value("author")},
+                          {"format", book.value("format")}, {"added", book.value("added")}};
+        if (book.value("edited").toBool())
+            about["edited"] = true;   // only when renamed, so older records stay as they were
+        observed.insert("b/" + cid, about);
         const QString hash = exists ? hashOf(path) : QString();
         if (!hash.isEmpty()) {
             const QString blob = hash + "." + extensionOf(path);
@@ -810,6 +813,10 @@ void Round::planBook(const QString &cid) {
     for (const QString &field : {QStringLiteral("title"), QStringLiteral("author"), QStringLiteral("format"),
                                  QStringLiteral("added")})
         after[field] = b.value(field);
+    if (b.value("edited").toBool())
+        after["edited"] = true;
+    else
+        after.remove("edited");
     if (!bb.value("name").toString().isEmpty())
         after["syncName"] = bb.value("name");
     const QJsonObject bp = want("bp/" + cid).toObject();

@@ -269,6 +269,10 @@ Rectangle {
             text: qsTr("Delete this collection")
             onTriggered: win.deleteCollection(library.shelf.substring(11))
         }
+        MenuItem {
+            text: qsTr("Sort into collections with AI…")
+            onTriggered: win.openSorter()
+        }
         MenuSeparator {}
         MenuItem {
             text: qsTr("Sort: %1").arg({ recent: qsTr("Recently read"), title: qsTr("Title"), author: qsTr("Author"), added: qsTr("Date added") }[library.sort] || "")
@@ -286,6 +290,10 @@ Rectangle {
         MenuItem {
             text: qsTr("Open")
             onTriggered: win.openBook(bookMenu.book.id)
+        }
+        MenuItem {
+            text: qsTr("Edit details…")
+            onTriggered: win.editBook(bookMenu.book)
         }
         Menu {
             title: qsTr("Add to collection")

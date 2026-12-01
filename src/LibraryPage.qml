@@ -193,6 +193,15 @@ FocusScope {
                 }
 
                 Button {
+                    text: qsTr("Sort…")
+                    flat: true
+                    visible: !page.selecting
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Sort books into collections with the local AI")
+                    onClicked: win.openSorter()
+                }
+
+                Button {
                     text: page.selecting ? qsTr("Done") : qsTr("Select")
                     flat: true
                     ToolTip.visible: hovered
@@ -399,6 +408,10 @@ FocusScope {
         MenuItem {
             text: qsTr("Open")
             onTriggered: page.openRequested(bookMenu.book.id)
+        }
+        MenuItem {
+            text: qsTr("Edit details…")
+            onTriggered: win.editBook(bookMenu.book)
         }
         MenuItem {
             text: bookMenu.book.finished ? qsTr("Mark as unread") : qsTr("Mark as finished")
