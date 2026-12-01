@@ -55,7 +55,7 @@ Popup {
         { key: "library", title: qsTr("Your library"), minutes: 1, action: "practice", actionLabel: qsTr("Add the practice book"),
           steps: [qsTr("Add books with <b>Ctrl+O</b>, or drop files or whole folders onto the window."),
                   qsTr("Search by title or author with <b>/</b>; press <b>S</b> to change the order."),
-                  qsTr("Group books into collections from a book's right-click menu."),
+                  qsTr("Group books into collections: drag a book onto a collection at the top, or use its right-click menu."),
                   qsTr("<b>Continue reading</b> at the top brings back the books you have open.")] },
         { key: "reading", title: qsTr("Reading"), minutes: 1, action: "practice", actionLabel: qsTr("Open the practice book"),
           steps: [qsTr("Turn pages with the arrow keys, <b>Space</b>, or the mouse wheel."),

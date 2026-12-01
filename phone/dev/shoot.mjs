@@ -42,6 +42,11 @@ const send = (method, params = {}) => new Promise(r => {
 })
 
 await send('Runtime.enable')
+// Keep the tab "visible" and focused, or Chromium stops drawing it after a
+// while and screenshots wait for frames that never come.
+await send('Page.enable')
+await send('Page.bringToFront')
+await send('Emulation.setFocusEmulationEnabled', { enabled: true })
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
 await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
 await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' })
@@ -54,7 +59,7 @@ for (const step of steps) {
         console.log(`eval → ${typeof v === 'string' ? v : JSON.stringify(v)}`)
     }
     if (step.shot) {
-        const r = await send('Page.captureScreenshot', { format: 'png' })
+        const r = await send('Page.captureScreenshot', { format: 'png', fromSurface: true, optimizeForSpeed: true })
         if (!r.result?.data) { console.log(`shot ${step.shot} failed: ${JSON.stringify(r.error ?? r.result)}`); continue }
         writeFileSync(path.join(out, step.shot + '.png'), Buffer.from(r.result.data, 'base64'))
         console.log(`shot ${step.shot}`)
