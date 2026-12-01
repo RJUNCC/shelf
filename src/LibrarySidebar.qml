@@ -13,6 +13,16 @@ Rectangle {
 
     readonly property bool typing: bookSearch.activeFocus || collectionDialog.visible || removeDialog.visible
     readonly property string openBookId: win.currentTab > 0 && win.currentTab <= tabs.count ? tabs.get(win.currentTab - 1).bookId : ""
+    // The shelves list folds away to give the books more room.
+    property bool shelvesOpen: library.setting("sidebar:shelves", true)
+    function toggleShelves() {
+        shelvesOpen = !shelvesOpen
+        library.setSetting("sidebar:shelves", shelvesOpen)
+    }
+    readonly property string shelfLabel: {
+        const item = win.shelfItems().find(s => s.key === library.shelf)
+        return item ? item.label : qsTr("All books")
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -47,21 +57,87 @@ Rectangle {
             Keys.onEscapePressed: { text = ""; focus = false }
         }
 
-        // Which books: a shelf or a collection.
+        // The shelves and collections, with their counts: a click shows one,
+        // books dragged onto a collection join it, a right-click renames or
+        // deletes it.
         RowLayout {
             Layout.fillWidth: true
-            spacing: 4
-            ShelfPicker {
-                id: filterBox
+            Layout.leftMargin: 4
+            spacing: 0
+            Label {
                 Layout.fillWidth: true
-                implicitHeight: 36
-                font.pixelSize: 13
+                text: sidebar.shelvesOpen ? qsTr("Shelves") : qsTr("Shelves · %1").arg(sidebar.shelfLabel)
+                elide: Text.ElideRight
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+                font.capitalization: Font.AllUppercase
+                opacity: 0.55
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: sidebar.toggleShelves()
+                }
+            }
+            ToolButton {
+                text: "+"
+                font.pixelSize: 18
+                implicitWidth: 30
+                implicitHeight: 30
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("New collection (Ctrl+N)")
+                onClicked: { collectionDialog.forBook = ""; collectionDialog.open() }
             }
             ToolButton {
                 text: "⋯"
-                implicitWidth: 32
-                implicitHeight: 32
+                implicitWidth: 30
+                implicitHeight: 30
                 onClicked: filterMenu.popup()
+            }
+            ToolButton {
+                text: sidebar.shelvesOpen ? "▾" : "▸"
+                implicitWidth: 30
+                implicitHeight: 30
+                ToolTip.visible: hovered
+                ToolTip.text: sidebar.shelvesOpen ? qsTr("Fold the shelves away") : qsTr("Show the shelves")
+                onClicked: sidebar.toggleShelves()
+            }
+        }
+        ListView {
+            id: shelfList
+            visible: sidebar.shelvesOpen
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, sidebar.height * 0.34)
+            interactive: contentHeight > height
+            clip: true
+            spacing: 1
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: shelfList.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+            model: win.shelfItems()
+            delegate: SidebarItem {
+                id: shelfRow
+                required property var modelData
+                readonly property bool target: shelfDrop.containsDrag && win.shelfTakesBooks(modelData.key)
+                width: shelfList.width - (shelfList.interactive ? 10 : 0)
+                implicitHeight: 30
+                icon: modelData.name ? "◆" : ({ all: "▦", reading: "▸", finished: "✓", epub: "E", pdf: "P" })[modelData.key] || ""
+                text: modelData.label
+                count: library.counts[modelData.key] || 0
+                selected: library.shelf === modelData.key
+                border.color: theme.accent
+                border.width: target ? 2 : 0
+                onClicked: library.shelf = modelData.key
+                onRightClicked: if (modelData.name) win.collectionMenuFor(modelData.name)
+                DropArea {
+                    id: shelfDrop
+                    anchors.fill: parent
+                    keys: ["shelf-book"]
+                    onDropped: d => {
+                        if (!win.shelfTakesBooks(shelfRow.modelData.key))
+                            return
+                        win.dropBooksOn(shelfRow.modelData.key, d.source.ids)
+                        d.accept()
+                    }
+                }
             }
         }
 
@@ -89,7 +165,23 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    // Dragging onto a shelf or collection, as in the grid.
+                    property bool dragged: false
+                    drag.target: win.bookDrag
+                    drag.threshold: 6
+                    drag.onActiveChanged: if (drag.active && (pressedButtons & Qt.LeftButton)) { dragged = true; win.bookDrag.dragging = true }
+                    onPressed: m => {
+                        dragged = false
+                        if (m.button === Qt.LeftButton) {
+                            const p = mapToItem(null, m.x, m.y)
+                            win.placeBookDrag([row.modelData.id], row.modelData.title, p.x, p.y)
+                        }
+                    }
+                    onReleased: win.finishBookDrag()
+                    onCanceled: win.bookDrag.dragging = false
                     onClicked: mouse => {
+                        if (dragged)
+                            return
                         if (mouse.button === Qt.RightButton) {
                             bookMenu.book = row.modelData
                             bookMenu.popup()

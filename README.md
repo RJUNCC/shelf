@@ -172,9 +172,12 @@ An organized library and reader for EPUB and PDF books, built for Omarchy.
   in a panel beside books, PDFs and workspaces; Ctrl+B or the button at the
   start of the tab strip folds it away. The **Library tab**, always first,
   shows *Continue reading* and every cover in a big view.
-- **Collections** are picked from the list at the top of the library; each
-  has a delete button there (or right-click it), and the message that
-  follows offers *Undo*. Books in a deleted collection stay in the library.
+- **Shelves and collections** sit in a row of chips at the top of the Library
+  tab and in a list in the panel (which folds away), each with how many books
+  it holds. Click one to show it; drag books onto a collection to add them
+  (onto *Finished* to mark them finished); right-click a collection to rename
+  or delete it. Every change offers *Undo*, and books in a deleted collection
+  stay in the library.
 - **Settings** (⚙ in the library panel, or Ctrl+,) in one window: local AI
   and voices, sync, backup and export, updates, and help.
 - **Sync** (*Settings › Sync*): the same books, reading places, highlights,

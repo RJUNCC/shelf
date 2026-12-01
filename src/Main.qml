@@ -18,6 +18,7 @@ ApplicationWindow {
     Material.roundedScale: theme.radius
 
     property bool helpVisible: false
+    property alias bookDrag: bookDragItem
     // 0 is the library; 1… are the open books, in tab order.
     property int currentTab: 0
 
@@ -186,6 +187,63 @@ ApplicationWindow {
         })
     }
     function openAiSettings() { settingsPopup.openAt("ai") }
+
+    // The shelves, then the collections: what the chips and the side panel
+    // list. EPUB and PDF only show when the library has both.
+    function shelfItems() {
+        const c = library.counts
+        const items = [{ key: "all", label: qsTr("All books") },
+                       { key: "reading", label: qsTr("Reading") },
+                       { key: "finished", label: qsTr("Finished") }]
+        if ((c.epub || 0) > 0 && (c.pdf || 0) > 0)
+            items.push({ key: "epub", label: "EPUB" }, { key: "pdf", label: "PDF" })
+        return items.concat(library.collections.map(n => ({ key: "collection:" + n, label: n, name: n })))
+    }
+    // Whether books can be dropped on a shelf: collections take them, and
+    // Finished marks them finished.
+    function shelfTakesBooks(key) { return key.startsWith("collection:") || key === "finished" }
+    function dropBooksOn(key, ids) {
+        if (!ids || ids.length === 0)
+            return
+        if (key === "finished") {
+            const were = ids.filter(id => !library.book(id).finished)
+            library.setFinishedMany(ids, true)
+            toast.show(qsTr("Marked %n book(s) as finished.", "", ids.length), qsTr("Undo"),
+                       () => library.setFinishedMany(were, false))
+            return
+        }
+        const name = key.substring(11)
+        const members = library.collectionMembers(name)
+        const added = ids.filter(id => members.indexOf(id) < 0)
+        if (added.length === 0) {
+            toast.show(qsTr("Already in “%1”.").arg(name))
+            return
+        }
+        library.addToCollection(added, name)
+        toast.show(added.length === 1 ? qsTr("Added “%1” to %2.").arg(library.book(added[0]).title).arg(name)
+                                      : qsTr("Added %n book(s) to %1.", "", added.length).arg(name),
+                   qsTr("Undo"), () => added.forEach(id => library.setInCollection(id, name, false)))
+    }
+    function collectionMenuFor(name) {
+        collectionMenu.name = name
+        collectionMenu.popup()
+    }
+    // Dragging books: the label under the pointer, placed on press and shown
+    // once the drag starts (a MouseArea's drag.target moves it).
+    function placeBookDrag(ids, title, sceneX, sceneY) {
+        bookDragItem.ids = ids
+        bookDragItem.text = ids.length > 1 ? qsTr("%n books", "", ids.length) : title
+        // Below and to the right of the pointer, so the shelf under it shows
+        // it will take the books; the drop point stays the pointer.
+        const p = bookDragItem.parent.mapFromItem(null, sceneX, sceneY)
+        bookDragItem.x = p.x + 14
+        bookDragItem.y = p.y + 16
+    }
+    function finishBookDrag() {
+        if (bookDragItem.dragging)
+            bookDragItem.Drag.drop()
+        bookDragItem.dragging = false
+    }
     function editBook(book) { editBookDialog.openFor(book) }
     function openSorter() { sortPopup.start() }
     // Settings, at a section: "ai", "backup", "about" or "help".
@@ -573,6 +631,72 @@ ApplicationWindow {
                 win.showToast(count === 1 ? qsTr("Put “%1” in %2.").arg(title).arg(collection)
                                           : qsTr("Sorted %n new book(s) into collections.", "", count),
                               qsTr("Undo"), () => sorter.undo())
+            }
+        }
+
+        // Books on their way to a shelf or collection.
+        Rectangle {
+            id: bookDragItem
+            property var ids: []
+            property string text
+            property bool dragging: false
+            z: 1000
+            visible: dragging
+            width: Math.min(280, dragLabel.implicitWidth + 28)
+            height: 34
+            radius: 17
+            color: theme.accent
+            opacity: 0.95
+            Drag.active: dragging
+            Drag.keys: ["shelf-book"]
+            Drag.hotSpot.x: -14
+            Drag.hotSpot.y: -16
+            Label {
+                id: dragLabel
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, 252)
+                elide: Text.ElideRight
+                text: bookDragItem.text
+                color: theme.accentForeground
+                font.weight: Font.DemiBold
+            }
+        }
+
+        Menu {
+            id: collectionMenu
+            property string name
+            Material.roundedScale: theme.radius
+            MenuItem {
+                text: qsTr("Rename…")
+                onTriggered: renameCollectionDialog.openFor(collectionMenu.name)
+            }
+            MenuItem {
+                text: qsTr("Delete collection")
+                onTriggered: win.deleteCollection(collectionMenu.name)
+            }
+        }
+        Dialog {
+            id: renameCollectionDialog
+            property string from
+            function openFor(name) {
+                from = name
+                renameField.text = name
+                open()
+            }
+            title: qsTr("Rename collection")
+            anchors.centerIn: parent
+            modal: true
+            width: 380
+            standardButtons: Dialog.Save | Dialog.Cancel
+            Material.roundedScale: theme.radius
+            Material.background: "#1f1f25"
+            background: Rectangle { color: "#1f1f25"; radius: theme.radius; border.color: "#2c2c33" }
+            onOpened: { renameField.forceActiveFocus(); renameField.selectAll() }
+            onAccepted: library.renameCollection(from, renameField.text)
+            TextField {
+                id: renameField
+                width: parent.width
+                onAccepted: renameCollectionDialog.accept()
             }
         }
 

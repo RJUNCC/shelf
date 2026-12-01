@@ -171,12 +171,6 @@ FocusScope {
 
                 Item { Layout.fillWidth: true }
 
-                // Which shelf or collection, so the tab works with the
-                // sidebar hidden too (both share library.shelf).
-                ShelfPicker {
-                    Layout.preferredWidth: 200
-                }
-
                 ComboBox {
                     id: sortBox
                     Layout.preferredWidth: 190
@@ -215,6 +209,15 @@ FocusScope {
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Ctrl+O, or drop files and folders on the window")
                 }
+            }
+
+            // Which shelf or collection; books dragged onto one go in it.
+            ShelfChips {
+                Layout.fillWidth: true
+                Layout.leftMargin: 18
+                Layout.rightMargin: 18
+                Layout.bottomMargin: 8
+                onNewCollection: page.newCollection()
             }
 
             GridView {
@@ -289,6 +292,7 @@ FocusScope {
                     current: grid.activeFocus && grid.currentIndex === index && !page.selecting
                     selecting: page.selecting
                     picked: page.isPicked(modelData.id)
+                    dragIds: page.selecting && page.isPicked(modelData.id) ? page.pickedIds : [modelData.id]
                     onClicked: modifiers => { grid.currentIndex = index; page.cardClicked(index, modifiers) }
                     onRightClicked: { grid.currentIndex = index; page.openMenu(modelData, this) }
                 }
@@ -523,7 +527,7 @@ FocusScope {
         lines: [
             qsTr("Add books with <b>Add books</b>, or drop files and folders on the window."),
             qsTr("The panel on the left (Ctrl+B) keeps your books, workspaces and study tools beside every tab."),
-            qsTr("Right-click a book to put it in a collection; choose a collection from the list at the top."),
+            qsTr("Drag a book onto a collection above to add it; right-click a collection to rename or delete it."),
             qsTr("<b>⚙ Settings</b> sets up the local AI and voices, and backs up your notes.")
         ]
     }

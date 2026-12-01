@@ -24,6 +24,9 @@ class Library : public QObject {
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY viewChanged)
     Q_PROPERTY(QString sort READ sort WRITE setSort NOTIFY viewChanged)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+    // How many books each shelf holds: "all", "reading", "finished", "epub",
+    // "pdf" and "collection:<name>".
+    Q_PROPERTY(QVariantMap counts READ counts NOTIFY viewChanged)
 
 public:
     // Directories are injectable so tests never touch the user's library.
@@ -46,6 +49,7 @@ public:
     void setSort(const QString &sort);
 
     QString message() const { return m_message; }
+    QVariantMap counts() const;
 
     // Adds a file (or refreshes it if it is already shelved) and returns its
     // id, or an empty string with the reason in `message`.
@@ -76,6 +80,9 @@ public:
 
     Q_INVOKABLE bool createCollection(const QString &name);
     Q_INVOKABLE void deleteCollection(const QString &name);
+    // Renames a collection, keeping its books; false (with the reason in
+    // `message`) when the new name is empty or another collection has it.
+    Q_INVOKABLE bool renameCollection(const QString &from, const QString &to);
     // The ids of the books in a collection.
     Q_INVOKABLE QStringList collectionMembers(const QString &name) const;
     Q_INVOKABLE void setInCollection(const QString &id, const QString &name, bool member);

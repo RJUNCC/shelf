@@ -10,6 +10,8 @@ Item {
     // Select mode: a check circle on the cover, and clicks pick the book.
     property bool selecting: false
     property bool picked: false
+    // The books a drag from here carries (this one, or all the picked ones).
+    property var dragIds: [book.id]
     signal clicked(int modifiers)
     signal rightClicked()
 
@@ -114,7 +116,26 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        cursorShape: Qt.PointingHandCursor
-        onClicked: mouse => mouse.button === Qt.RightButton ? card.rightClicked() : card.clicked(mouse.modifiers)
+        cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+        // Dragging onto a collection or shelf. A short threshold starts the
+        // drag before the grid would take the move for scrolling.
+        property bool dragged: false
+        drag.target: win.bookDrag
+        drag.threshold: 6
+        drag.onActiveChanged: if (drag.active && (pressedButtons & Qt.LeftButton)) { dragged = true; win.bookDrag.dragging = true }
+        onPressed: m => {
+            dragged = false
+            if (m.button === Qt.LeftButton) {
+                const p = mapToItem(null, m.x, m.y)
+                win.placeBookDrag(card.dragIds, card.book.title, p.x, p.y)
+            }
+        }
+        onReleased: win.finishBookDrag()
+        onCanceled: win.bookDrag.dragging = false
+        onClicked: mouse => {
+            if (dragged)
+                return
+            mouse.button === Qt.RightButton ? card.rightClicked() : card.clicked(mouse.modifiers)
+        }
     }
 }

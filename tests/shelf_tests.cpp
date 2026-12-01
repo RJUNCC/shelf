@@ -303,6 +303,40 @@ private slots:
         QVERIFY(Updater::unmetRequirement(pkginfo, installed).contains("none"));
     }
 
+    // Shelves show their counts, and a collection can be renamed with its
+    // books (and the view on it) going along.
+    void collectionCountsAndRenaming() {
+        QTemporaryDir dir;
+        Library library(dir.filePath("data"), dir.filePath("cache"));
+        const QString a = library.addFile(writeEpub(dir.filePath("a.epub"), "A", "x"));
+        const QString b = library.addFile(writeEpub(dir.filePath("b.epub"), "B", "x"));
+        library.addFile(writePdf(dir.filePath("c.pdf"), "C", "x"));
+        library.saveProgress(a, "epubcfi(/6/2)", 0.3);
+        library.setFinished(b, true);
+        library.addToCollection({a, b}, "Fiction");
+        library.createCollection("Empty");
+        QVariantMap c = library.counts();
+        QCOMPARE(c["all"].toInt(), 3);
+        QCOMPARE(c["reading"].toInt(), 1);
+        QCOMPARE(c["finished"].toInt(), 1);
+        QCOMPARE(c["epub"].toInt(), 2);
+        QCOMPARE(c["pdf"].toInt(), 1);
+        QCOMPARE(c["collection:Fiction"].toInt(), 2);
+        QCOMPARE(c["collection:Empty"].toInt(), 0);
+
+        library.setShelf("collection:Fiction");
+        QVERIFY(!library.renameCollection("Fiction", "empty"));   // taken, whatever the case
+        QVERIFY(!library.message().isEmpty());
+        QVERIFY(!library.renameCollection("Fiction", "  "));
+        QVERIFY(library.renameCollection("Fiction", " Novels "));
+        QCOMPARE(library.collections(), (QStringList{"Empty", "Novels"}));
+        QCOMPARE(library.collectionMembers("Novels").size(), 2);
+        QCOMPARE(library.shelf(), QString("collection:Novels"));
+        QCOMPARE(library.books().size(), 2);
+        QVERIFY(library.renameCollection("Novels", "novels"));    // only the case
+        QCOMPARE(library.collectionMembers("novels").size(), 2);
+    }
+
     void titleFallsBackToFileName() {
         QTemporaryDir dir;
         const QString epub = writeEpub(dir.filePath("Untitled Thing.epub"), "", "");

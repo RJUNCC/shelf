@@ -473,6 +473,54 @@ QStringList Library::collectionMembers(const QString &name) const {
     return ids;
 }
 
+QVariantMap Library::counts() const {
+    int all = 0, reading = 0, finished = 0, epub = 0, pdf = 0;
+    QHash<QString, int> in;
+    for (const auto &book : m_books) {
+        ++all;
+        const bool done = book.value("finished").toBool();
+        if (done)
+            ++finished;
+        else if (book.value("progress").toDouble() > 0)
+            ++reading;
+        (book.value("format").toString() == "pdf" ? pdf : epub)++;
+        for (const QString &c : book.value("collections").toVariant().toStringList())
+            ++in[c];
+    }
+    QVariantMap map{{"all", all}, {"reading", reading}, {"finished", finished}, {"epub", epub}, {"pdf", pdf}};
+    for (const QString &c : m_collections)
+        map.insert("collection:" + c, in.value(c));
+    return map;
+}
+
+bool Library::renameCollection(const QString &from, const QString &to) {
+    const QString name = to.simplified();
+    if (!m_collections.contains(from) || name.isEmpty())
+        return false;
+    if (name == from)
+        return true;
+    for (const QString &c : std::as_const(m_collections))
+        if (c != from && c.compare(name, Qt::CaseInsensitive) == 0) {
+            setMessage(tr("There's already a collection called “%1”.").arg(c));
+            return false;
+        }
+    m_collections.replace(m_collections.indexOf(from), name);
+    m_collections.sort(Qt::CaseInsensitive);
+    for (auto &book : m_books) {
+        QStringList members = book.value("collections").toVariant().toStringList();
+        const int at = members.indexOf(from);
+        if (at < 0)
+            continue;
+        members.replace(at, name);
+        book["collections"] = QJsonArray::fromStringList(members);
+    }
+    if (m_shelf == "collection:" + from)
+        m_shelf = "collection:" + name;
+    emit collectionsChanged();
+    changed();
+    return true;
+}
+
 void Library::deleteCollection(const QString &name) {
     if (!m_collections.removeOne(name))
         return;
