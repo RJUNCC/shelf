@@ -201,7 +201,7 @@ void ArticleSaver::received(const QString &json) {
     for (const QJsonValue &v : o.value("pictures").toArray()) {
         if (m_article.pictures.size() >= maxPictures)
             break;
-        m_article.pictures.append({v.toObject().value("name").toString(), {}, {}});
+        m_article.pictures.append(Article::Picture{v.toObject().value("name").toString(), {}, {}});
         m_pictureUrls << QUrl(v.toObject().value("url").toString());
     }
     // The page has done its part.

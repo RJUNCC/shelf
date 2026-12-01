@@ -217,7 +217,7 @@ QByteArray buildEpub(const Article &a) {
         html.replace("src=\"images/" + pic.name + "\"", "src=\"" + file + "\"");
         manifest << QStringLiteral("<item id=\"%1\" href=\"%2\" media-type=\"%3\"/>")
                         .arg(pic.name, file, esc(pic.mediaType.section(';', 0, 0).trimmed().toLower()));
-        files.append({file, pic.data});
+        files.append(qMakePair(file, pic.data));
     }
 
     const QString citation = apaCitation(a, true);
