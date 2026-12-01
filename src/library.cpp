@@ -167,6 +167,9 @@ QString Library::addFile(const QString &path) {
     }
     if (isNew)
         book["added"] = double(now());
+    // A saved web article: where it came from, for "Open the original".
+    if (meta.source.startsWith("http"))
+        book["source"] = meta.source;
 
     saveCover(book, meta.cover);
 
@@ -217,8 +220,11 @@ void Library::putRecord(const QString &id, const QJsonObject &record, bool refre
     const QString path = book.value("path").toString();
     if ((refreshCover || !book.contains("coverRevision")) && QFileInfo::exists(path)) {
         const BookMeta meta = BookMetaReader::read(path);
-        if (meta.error.isEmpty())
+        if (meta.error.isEmpty()) {
             saveCover(book, meta.cover);
+            if (meta.source.startsWith("http"))
+                book["source"] = meta.source;
+        }
     }
     m_books.insert(id, book);
     changed();

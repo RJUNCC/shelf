@@ -22,6 +22,8 @@ HEADERS += \
     src/backup.h \
     src/sync.h \
     src/sorter.h \
+    src/articlebook.h \
+    src/article.h \
     src/diagnostics.h \
     src/workspaces.h \
     src/updater.h \
@@ -58,6 +60,8 @@ SOURCES += \
     src/backup.cpp \
     src/sync.cpp \
     src/sorter.cpp \
+    src/articlebook.cpp \
+    src/article.cpp \
     src/diagnostics.cpp \
     src/workspaces.cpp \
     src/updater.cpp \

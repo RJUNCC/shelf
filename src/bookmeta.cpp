@@ -98,6 +98,12 @@ BookMeta BookMetaReader::readEpub(const QString &path) {
             meta.title = collapseSpace(xml.readElementText(QXmlStreamReader::IncludeChildElements));
         else if (name == u"creator" && meta.author.isEmpty())
             meta.author = collapseSpace(xml.readElementText(QXmlStreamReader::IncludeChildElements));
+        else if (name == u"source" && meta.source.isEmpty())
+            meta.source = collapseSpace(xml.readElementText(QXmlStreamReader::IncludeChildElements));
+        else if (name == u"publisher" && meta.publisher.isEmpty())
+            meta.publisher = collapseSpace(xml.readElementText(QXmlStreamReader::IncludeChildElements));
+        else if (name == u"date" && meta.published.isEmpty())
+            meta.published = collapseSpace(xml.readElementText(QXmlStreamReader::IncludeChildElements));
         else if (name == u"meta" && attrs.value("name") == u"cover")
             coverId = attrs.value("content").toString();
         else if (name == u"item")

@@ -45,6 +45,7 @@
         <file alias="TabStrip.qml">TabStrip.qml</file>
         <file alias="Toast.qml">Toast.qml</file>
         <file alias="ShelfChips.qml">ShelfChips.qml</file>
+        <file alias="ArticleDialog.qml">ArticleDialog.qml</file>
         <file alias="TipCard.qml">TipCard.qml</file>
         <file alias="studymatch.js">studymatch.js</file>
         <file alias="ToolbarButton.qml">ToolbarButton.qml</file>

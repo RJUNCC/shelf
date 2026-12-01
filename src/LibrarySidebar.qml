@@ -39,12 +39,19 @@ Rectangle {
                 Layout.fillWidth: true
             }
             ToolButton {
+                id: addButton
                 implicitWidth: 34
                 implicitHeight: 34
                 icon.source: "image://icon/plus?color=" + encodeURIComponent(theme.accent)
                 ToolTip.visible: hovered
-                ToolTip.text: qsTr("Add books (Ctrl+O), or drop files on the window")
-                onClicked: library.pickFiles()
+                ToolTip.text: qsTr("Add books or a web article")
+                onClicked: addMenu.popup(addButton, 0, addButton.height)
+                Menu {
+                    id: addMenu
+                    Material.roundedScale: theme.radius
+                    MenuItem { text: qsTr("Add books… (Ctrl+O)"); onTriggered: library.pickFiles() }
+                    MenuItem { text: qsTr("Save a web article… (Ctrl+Shift+O)"); onTriggered: win.saveArticle("") }
+                }
             }
         }
 
@@ -386,6 +393,22 @@ Rectangle {
         MenuItem {
             text: qsTr("Edit details…")
             onTriggered: win.editBook(bookMenu.book)
+        }
+        // A saved web article: back to where it came from, and its reference.
+        MenuItem {
+            visible: !!bookMenu.book.source
+            height: visible ? implicitHeight : 0
+            text: qsTr("Open the original")
+            onTriggered: Qt.openUrlExternally(bookMenu.book.source)
+        }
+        MenuItem {
+            visible: !!bookMenu.book.source
+            height: visible ? implicitHeight : 0
+            text: qsTr("Copy citation (APA)")
+            onTriggered: {
+                annotations.copyToClipboard(articles.citation(bookMenu.book.id))
+                win.showToast(qsTr("Citation copied."))
+            }
         }
         Menu {
             title: qsTr("Add to collection")

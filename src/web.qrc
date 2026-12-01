@@ -1,5 +1,7 @@
 <RCC>
     <qresource prefix="/web">
+        <file alias="extract.js">web/extract.js</file>
+        <file alias="vendor/readability/Readability.js">web/vendor/readability/Readability.js</file>
         <file alias="foliate/comic-book.js">web/foliate/comic-book.js</file>
         <file alias="foliate/dict.js">web/foliate/dict.js</file>
         <file alias="foliate/epubcfi.js">web/foliate/epubcfi.js</file>

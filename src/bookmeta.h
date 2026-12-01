@@ -8,6 +8,10 @@ struct BookMeta {
     QString format;  // "epub" or "pdf"; empty when the file is neither
     QString title;   // empty when the book does not name itself
     QString author;
+    // For articles saved from the web (dc:source, dc:publisher, dc:date).
+    QString source;
+    QString publisher;
+    QString published;
     QImage cover;    // null when the book has no usable cover
     QString error;   // why the file could not be read, for the window
 };

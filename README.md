@@ -27,6 +27,13 @@ An organized library and reader for EPUB and PDF books, built for Omarchy.
   names, whichever you choose. You see where every book would go and can
   change any before applying, with *Undo* after. Optionally, new books are
   sorted as you add them.
+- **Save web articles as books** (*Add books ▾ › Save a web article…*,
+  Ctrl+Shift+O, or drop a link from your browser on the window): Shelf loads
+  the page, keeps the article's text and pictures without ads or menus
+  (Mozilla's Readability, as in Firefox's Reader View), and saves it as an
+  EPUB whose first page cites it in APA style. It goes into *Further reading*
+  and syncs like any book; *Open the original* and *Copy citation* are in its
+  menu.
 - **Select several books** (the *Select* button, Ctrl-click, Shift-click, or
   Ctrl+A) to add them to a new or existing collection at once, mark them
   finished, or remove them.
@@ -243,6 +250,7 @@ place of OneDrive.
 | Key | Library | Reading |
 | --- | --- | --- |
 | `Ctrl+O` | Add books | |
+| `Ctrl+Shift+O` | Save a web article | |
 | `/` | Search | |
 | Arrows, `Enter` | Move between books, open one | Turn the page |
 | `PgUp` / `PgDn`, `Space` | | Turn the page |
@@ -349,6 +357,8 @@ chat model works. Set `SHELF_OLLAMA_URL` to use Ollama on another address.
 - Book text for search and Ask this book: `~/.cache/shelf/search/`, safe to
   delete.
 - Text versions: `~/.local/share/shelf/text versions/`.
+- Saved web articles: `~/.local/share/shelf/articles/` (with `index.json`,
+  which links each web address to its book).
 - AI outlines: `~/.local/share/shelf/outlines/`, one file per book; the page
   text they were built from is cached in `~/.cache/shelf/text/`.
 - Books restored from a backup or synced from another computer that weren't
@@ -368,8 +378,8 @@ On Windows the same folders are under `%LOCALAPPDATA%` (data in
 ## License
 
 MIT. See `LICENSE`, including the credits for foliate-js and Omacut.
-KaTeX, Mermaid and marked (all MIT) are in `src/web/vendor/` with their
-licences, and the Caveat handwriting font (SIL Open Font Licence) is in
+KaTeX, Mermaid and marked (all MIT) and Mozilla's Readability (Apache 2.0)
+are in `src/web/vendor/` with their licences, and the Caveat handwriting font (SIL Open Font Licence) is in
 `src/web/vendor/caveat/`. The voices are downloaded when asked for, not
 shipped: sherpa-onnx (Apache 2.0), Kokoro (Apache 2.0) and Piper's Lessac
 voice (MIT).

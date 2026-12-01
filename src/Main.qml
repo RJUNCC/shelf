@@ -187,6 +187,8 @@ ApplicationWindow {
         })
     }
     function openAiSettings() { settingsPopup.openAt("ai") }
+    // Save a web article as a book (a link, or the clipboard's).
+    function saveArticle(link) { articleDialog.openWith(link || "") }
 
     // The shelves, then the collections: what the chips and the side panel
     // list. EPUB and PDF only show when the library has both.
@@ -566,6 +568,12 @@ ApplicationWindow {
                     workspaces.addDecks(tab.bookId.slice(3), Array.from(drop.urls, u => u.toString()))
                     return
                 }
+                // A link from a browser is an article to save.
+                const links = Array.from(drop.urls, u => u.toString()).filter(u => /^https?:/.test(u))
+                if (links.length > 0) {
+                    win.saveArticle(links[0])
+                    return
+                }
                 const added = library.addUrls(drop.urls)
                 if (added > 0)
                     toast.show(qsTr("Added %n book(s).", "", added))
@@ -623,6 +631,11 @@ ApplicationWindow {
         }
         PracticePopup { id: practicePopup }
         SortPopup { id: sortPopup }
+        ArticleDialog { id: articleDialog }
+        Shortcut {
+            sequence: "Ctrl+Shift+O"
+            onActivated: win.saveArticle("")
+        }
         EditBookDialog { id: editBookDialog }
         // A new book sorted on its own: say where, with Undo.
         Connections {

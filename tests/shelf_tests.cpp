@@ -22,6 +22,8 @@
 #include "backup.h"
 #include "sync.h"
 #include "sorter.h"
+#include "articlebook.h"
+#include "zipreader.h"
 #include "explainer.h"
 #include "slides.h"
 #include "workspaces.h"
@@ -335,6 +337,97 @@ private slots:
         QCOMPARE(library.books().size(), 2);
         QVERIFY(library.renameCollection("Novels", "novels"));    // only the case
         QCOMPARE(library.collectionMembers("novels").size(), 2);
+    }
+
+    // APA references for saved web articles, from whatever the page gave.
+    void apaCitations() {
+        QCOMPARE(ArticleBook::apaDate("2024-05-03T10:00:00Z"), QString("2024, May 3"));
+        QCOMPARE(ArticleBook::apaDate("2023-11-30"), QString("2023, November 30"));
+        QCOMPARE(ArticleBook::apaDate("Spring 2021"), QString("2021"));
+        QCOMPARE(ArticleBook::apaDate(""), QString());
+        QCOMPARE(ArticleBook::apaAuthors("By Jane A. Smith"), QString("Smith, J. A."));
+        QCOMPARE(ArticleBook::apaAuthors("Jane Smith and Ali Khan"), QString("Smith, J., & Khan, A."));
+        QCOMPARE(ArticleBook::apaAuthors("Jean-Paul Sartre, Simone de Beauvoir & Albert Camus"),
+                 QString("Sartre, J.-P., de Beauvoir, S., & Camus, A."));
+        QCOMPARE(ArticleBook::apaAuthors("Smith, Jane"), QString("Smith, J."));
+        QCOMPARE(ArticleBook::apaAuthors("Ludwig van Beethoven"), QString("van Beethoven, L."));
+        QCOMPARE(ArticleBook::apaAuthors("BBC News"), QString("BBC News"));
+        QCOMPARE(ArticleBook::apaCitation("Jane Smith", "2024-05-03", "How cells divide", "Science Daily", "https://x.org/a"),
+                 QString("Smith, J. (2024, May 3). How cells divide. Science Daily. https://x.org/a"));
+        // No author: the title first. No date: n.d. The site isn't repeated as author.
+        QCOMPARE(ArticleBook::apaCitation("", "", "Mitosis", "Wikipedia", "https://en.wikipedia.org/wiki/Mitosis"),
+                 QString("Mitosis. (n.d.). Wikipedia. https://en.wikipedia.org/wiki/Mitosis"));
+        QCOMPARE(ArticleBook::apaCitation("", "", "X", "Acme, Inc.", "https://a.co"), QString("X. (n.d.). Acme, Inc. https://a.co"));
+        QCOMPARE(ArticleBook::apaCitation("NASA", "2020-01-02", "Mars?", "NASA", "https://nasa.gov/m"),
+                 QString("NASA. (2020, January 2). Mars? https://nasa.gov/m"));
+        QVERIFY(ArticleBook::apaCitation("", "", "A & B", "S", "https://s/x?a=1&b=2", true)
+                    .contains("<i>A &amp; B.</i>"));
+    }
+
+    // A saved article is an EPUB Shelf (and any reader) understands: the
+    // citation first, pictures inside, and where it came from in its data.
+    void articlesBecomeBooks() {
+        QTemporaryDir dir;
+        Article a;
+        a.url = "https://example.org/cells";
+        a.title = "How Cells Divide";
+        a.siteName = "Example Science";
+        a.excerpt = "Mitosis, step by step, for students.";
+        a.html = "<p>Cells divide &amp; grow.</p>\n<figure><img src=\"images/pic-1\" alt=\"A cell\"/><figcaption>A cell</figcaption></figure>\n"
+                 "<p><img src=\"images/pic-2\" alt=\"Gone\"/></p>";
+        QImage dot(4, 4, QImage::Format_RGB32);
+        dot.fill(Qt::red);
+        QByteArray png;
+        {
+            QBuffer b(&png);
+            b.open(QIODevice::WriteOnly);
+            dot.save(&b, "PNG");
+        }
+        a.pictures = {{"pic-1", png, "image/png"}, {"pic-2", {}, {}}};
+        const QString path = dir.filePath(ArticleBook::fileName(a) + ".epub");
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(ArticleBook::buildEpub(a));
+        }
+        QCOMPARE(QFileInfo(path).fileName(), QString("Example Science - How Cells Divide.epub"));
+
+        const BookMeta meta = BookMetaReader::read(path);
+        QVERIFY(meta.error.isEmpty());
+        QCOMPARE(meta.title, QString("How Cells Divide"));
+        QCOMPARE(meta.author, QString("Example Science"));   // no byline: the site
+        QCOMPARE(meta.publisher, QString("Example Science"));
+        QCOMPARE(meta.source, a.url);
+        QVERIFY(!meta.cover.isNull());
+        QVERIFY(BookMetaReader::about(path).contains("Mitosis, step by step"));
+
+        ZipReader zip(path);
+        QVERIFY(zip.isValid());
+        QVERIFY(zip.contains("OEBPS/images/pic-1.png"));
+        QVERIFY(!zip.contains("OEBPS/images/pic-2.png"));
+        for (const QString &name : zip.names()) {
+            if (!name.endsWith(".xhtml") && !name.endsWith(".opf"))
+                continue;
+            QXmlStreamReader xml(zip.read(name));
+            while (!xml.atEnd())
+                xml.readNext();
+            QVERIFY2(!xml.hasError(), qPrintable(name + ": " + xml.errorString()));
+        }
+        const QString about = QString::fromUtf8(zip.read("OEBPS/about.xhtml"));
+        QVERIFY(about.contains("<i>How Cells Divide.</i> (n.d.). Example Science."));
+        QVERIFY(about.contains("https://example.org/cells"));
+        const QString article = QString::fromUtf8(zip.read("OEBPS/article.xhtml"));
+        QVERIFY(article.contains("src=\"images/pic-1.png\""));
+        QVERIFY(article.contains("[Gone]"));
+        QVERIFY(!article.contains("pic-2"));
+
+        // In the library it remembers its source, and isn't sorted again
+        // once it is in a collection.
+        Library library(dir.filePath("data"), dir.filePath("cache"));
+        const QString id = library.addFile(path);
+        QCOMPARE(library.record(id).value("source").toString(), a.url);
+        library.addToCollection({id}, "Further reading");
+        QCOMPARE(library.book(id)["collections"].toStringList(), QStringList{"Further reading"});
     }
 
     void titleFallsBackToFileName() {

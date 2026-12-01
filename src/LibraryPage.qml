@@ -203,11 +203,29 @@ FocusScope {
                     onClicked: page.selecting ? page.stopSelecting() : page.startSelecting()
                 }
 
-                AccentButton {
-                    text: qsTr("Add books")
-                    onClicked: library.pickFiles()
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Ctrl+O, or drop files and folders on the window")
+                Row {
+                    spacing: 2
+                    AccentButton {
+                        text: qsTr("Add books")
+                        onClicked: library.pickFiles()
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Ctrl+O, or drop files and folders on the window")
+                    }
+                    AccentButton {
+                        id: addMore
+                        text: "▾"
+                        leftPadding: 10
+                        rightPadding: 10
+                        onClicked: addMenu.popup(addMore, 0, addMore.height)
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("More ways to add")
+                    }
+                    Menu {
+                        id: addMenu
+                        Material.roundedScale: theme.radius
+                        MenuItem { text: qsTr("Add books…"); onTriggered: library.pickFiles() }
+                        MenuItem { text: qsTr("Save a web article…"); onTriggered: win.saveArticle("") }
+                    }
                 }
             }
 
@@ -416,6 +434,22 @@ FocusScope {
         MenuItem {
             text: qsTr("Edit details…")
             onTriggered: win.editBook(bookMenu.book)
+        }
+        // A saved web article: back to where it came from, and its reference.
+        MenuItem {
+            visible: !!bookMenu.book.source
+            height: visible ? implicitHeight : 0
+            text: qsTr("Open the original")
+            onTriggered: Qt.openUrlExternally(bookMenu.book.source)
+        }
+        MenuItem {
+            visible: !!bookMenu.book.source
+            height: visible ? implicitHeight : 0
+            text: qsTr("Copy citation (APA)")
+            onTriggered: {
+                annotations.copyToClipboard(articles.citation(bookMenu.book.id))
+                win.showToast(qsTr("Citation copied."))
+            }
         }
         MenuItem {
             text: bookMenu.book.finished ? qsTr("Mark as unread") : qsTr("Mark as finished")
