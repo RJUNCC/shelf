@@ -6,6 +6,12 @@ mkdir -p "$ROOT/build"
 cd "$ROOT/build"
 
 qmake6 "$ROOT/shelf.pro"
+# The version is a compiler define, which make doesn't see change; rebuild
+# what uses it when shelf.pro (where the version is) is newer.
+for f in $(grep -l SHELF_VERSION "$ROOT"/src/*.cpp); do
+    o="$(basename "$f" .cpp).o"
+    if [ -f "$o" ] && [ "$ROOT/shelf.pro" -nt "$o" ]; then rm -f "$o"; fi
+done
 make -j"$(nproc)"
 "$ROOT/bin/fetch-pyodide"
 
