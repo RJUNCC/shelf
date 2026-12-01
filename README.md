@@ -219,6 +219,22 @@ An organized library and reader for EPUB and PDF books, built for Omarchy.
 Add books with Ctrl+O (through the desktop's file chooser), by dropping files
 or whole folders on the window, or by opening them with Shelf.
 
+## Shelf on iPhone
+
+A web app at **https://rjuncc.github.io/shelf/**: open it in Safari, tap
+*Share › Add to Home Screen*, and sign in with the Microsoft account whose
+OneDrive holds your Shelf sync folder (turn on *Settings › Sync* on a
+computer first). It shows your library with its names and collections,
+reads EPUBs and PDFs, and sends reading places, renames, collections and
+*finished* back to your computers through the same folder. Books you open
+stay on the phone for reading offline. No App Store, nothing to pay.
+
+It lives in `phone/` (plain JavaScript, no build step). `node --test
+phone/test` checks it, including against the desktop's own sync code once
+`build/tests/shelf_tests` is built; `node phone/dev/server.mjs <Shelf folder>`
+serves it at `http://localhost:8765/?drive=local` with a local folder in
+place of OneDrive.
+
 ## Shortcuts
 
 | Key | Library | Reading |

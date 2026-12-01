@@ -45,6 +45,19 @@
 #include "helpers.h"
 
 
+// A computer with sync, for the phone tests.
+struct Desk {
+    Library library;
+    Annotations notes;
+    Cards cards;
+    Workspaces workspaces;
+    Sync sync;
+    explicit Desk(const QString &root)
+        : library(root + "/shelf", root + "/cache"), notes(root + "/shelf/annotations"),
+          cards(root + "/shelf/cards.json"), workspaces(&library, nullptr, root + "/shelf/workspaces"),
+          sync(&library, &notes, &cards, &workspaces, nullptr, nullptr, root + "/sync.ini") {}
+};
+
 class ShelfTests : public QObject {
     Q_OBJECT
 
@@ -446,6 +459,80 @@ private slots:
         QDir(cloud).removeRecursively();
         QVERIFY(!b.sync.syncBlocking());
         QCOMPARE(b.sync.state(), QString("failed"));
+    }
+
+    // The phone web app (phone/) against real sync, driven by
+    // phone/test/desktop.test.mjs: this computer writes a folder, the phone
+    // renames a book, moves its place and files it in a collection, and this
+    // computer takes all of it in. Skipped unless SHELF_PHONE_FIXTURE is set.
+    void phoneFixtureWrite() {
+        const QString dir = qEnvironmentVariable("SHELF_PHONE_FIXTURE");
+        if (dir.isEmpty())
+            QSKIP("run by phone/test/desktop.test.mjs");
+        QDir().mkpath(dir + "/cloud");
+        QDir().mkpath(dir + "/mine");
+        Desk desk(dir + "/desk");
+        const QString id = desk.library.addFile(writeEpub(dir + "/mine/Biology.epub", "Biology", "Campbell"));
+        desk.library.saveProgress(id, "epubcfi(/6/4!/4/2)", 0.25);
+        desk.library.createCollection("Science");
+        desk.library.setInCollection(id, "Science", true);
+        desk.sync.setFolder(dir + "/cloud");
+        QVERIFY(desk.sync.syncBlocking());
+        desk.library.flush();
+    }
+    // A sync folder to try the phone app on (phone/dev/server.mjs), made
+    // by real sync from the books in SHELF_PHONE_DEMO_BOOKS.
+    void phoneDemoFolder() {
+        const QString dir = qEnvironmentVariable("SHELF_PHONE_DEMO");
+        if (dir.isEmpty())
+            QSKIP("for trying the phone app");
+        Desk desk(dir + "/desk");
+        QDir books(qEnvironmentVariable("SHELF_PHONE_DEMO_BOOKS"));
+        for (const QString &name : books.entryList({"*.epub", "*.pdf"}, QDir::Files))
+            desk.library.addFile(books.filePath(name));
+        QStringList pages;
+        for (int i = 1; i <= 6; ++i)
+            pages << QString("Chapter %1. Lecture notes on distributed systems, page %1 of 6.").arg(i);
+        const QString pdf = desk.library.addFile(writeBookPdf(dir + "/Lecture Notes.pdf", pages));
+        desk.library.saveProgress(pdf, "2", 0.4);
+        const QVariantList all = desk.library.allBooks();
+        desk.library.createCollection("Fiction");
+        desk.library.createCollection("Science");
+        for (const QVariant &v : all) {
+            const QVariantMap b = v.toMap();
+            const QString t = b.value("title").toString();
+            if (t.contains("Hobbit") || t.contains("Moby") || t.contains("Pride"))
+                desk.library.setInCollection(b.value("id").toString(), "Fiction", true);
+            if (t.contains("Biology") || t.contains("Origin") || t.contains("Brief"))
+                desk.library.setInCollection(b.value("id").toString(), "Science", true);
+            if (t.contains("Hobbit"))
+                desk.library.saveProgress(b.value("id").toString(), "", 0.3);
+        }
+        desk.sync.setFolder(dir + "/cloud");
+        QVERIFY(desk.sync.syncBlocking());
+        desk.library.flush();
+    }
+
+    void phoneFixtureRead() {
+        const QString dir = qEnvironmentVariable("SHELF_PHONE_FIXTURE");
+        if (dir.isEmpty())
+            QSKIP("run by phone/test/desktop.test.mjs");
+        Desk desk(dir + "/desk");
+        QVERIFY(desk.sync.syncBlocking());
+        QCOMPARE(desk.library.records().size(), 1);
+        const QJsonObject book = desk.library.records().begin().value();
+        QCOMPARE(book.value("title").toString(), QString("Phone Title"));
+        QCOMPARE(book.value("author").toString(), QString("Phone Author"));
+        QVERIFY(book.value("edited").toBool());
+        QCOMPARE(book.value("location").toString(), QString("epubcfi(/6/12!/4/2)"));
+        QCOMPARE(book.value("progress").toDouble(), 0.66);
+        QVERIFY(book.value("finished").toBool());
+        QCOMPARE(book.value("collections").toVariant().toStringList(), (QStringList{"Phone", "Science"}));
+        QVERIFY(desk.library.collections().contains("Phone"));
+        QCOMPARE(desk.sync.devices().size(), 1);
+        QCOMPARE(desk.sync.devices().first().toMap().value("name").toString(), QString("iPhone"));
+        // And the computer's own file is where it was, untouched.
+        QCOMPARE(book.value("path").toString(), QFileInfo(dir + "/mine/Biology.epub").canonicalFilePath());
     }
 
     // A book whose file hasn't reached the cloud yet waits for it; edits to

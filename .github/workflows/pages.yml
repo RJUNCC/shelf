@@ -1,0 +1,41 @@
+# Shelf for iPhone (phone/): tested, then published to GitHub Pages.
+name: phone
+
+on:
+  push:
+    branches: [main]
+    paths: ["phone/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test
+        run: node --test phone/test
+      - name: Site
+        run: |
+          mkdir _site
+          tar -C phone --exclude=./test --exclude=./dev -cf - . | tar -C _site -xf -
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
