@@ -304,8 +304,9 @@ ApplicationWindow {
     // Opens a book at a place (a PDF page, or an EPUB section): the reader
     // goes there once it has loaded, or at once if it already has.
     property var pendingJump: null
-    function openBookAt(id, target) {
-        pendingJump = { bookId: id, target: target }
+    // `hint` ({words}) points out the passage there, softly.
+    function openBookAt(id, target, hint) {
+        pendingJump = { bookId: id, target: target, hint: hint || null }
         openBook(id)
     }
     function openLearn() { learnCourse.open() }

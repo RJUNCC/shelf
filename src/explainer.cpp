@@ -171,15 +171,15 @@ QString Explainer::prompt(const QVariantMap &input) {
     out += "For each scene:\n"
            "- \"say\": what the tutor says aloud while drawing, two to four short, friendly sentences. Talk about "
            "the picture as it appears, like a teacher at a whiteboard: say what you're drawing and point at its "
-           "parts (\"First I'll draw glucose here on the left. This arrow is glycolysis, and it leads to two "
-           "pyruvates.\", \"Look at the bottom of the fraction: that's time.\", \"See how the curve gets steeper?\"). "
+           "parts (\"First I'll draw the input here on the left. This arrow is the first step, and it leads to "
+           "the result.\", \"Look at the bottom of the fraction: that's time.\", \"See how the curve gets steeper?\"). "
            "Mention the parts in the order they're drawn. It is spoken, so write symbols and formulas as words (say "
            "\"v naught\", not v_0) and use no Markdown.\n"
            "- \"heading\": a title of a few words.\n"
            "- the visual, which must be short: points and steps of at most eight words each.\n"
            "Choose the kind of each visual by what it shows:\n"
            "- \"diagram\" for a process, cycle, sequence, cause and effect, or parts of a whole: a Mermaid flowchart "
-           "such as flowchart LR with short labels in quotes, like A[\"Glucose\"] --> B[\"Pyruvate\"].\n"
+           "such as flowchart LR with short labels in quotes, like A[\"Input\"] --> B[\"Output\"].\n"
            "- \"formula\" for an equation: \"latex\" holds it in LaTeX (chemistry with \\ce{...}), \"terms\" what each "
            "symbol means, the symbols in LaTeX too.\n"
            "- \"graph\" when one quantity depends on another: \"formula\" uses + - * / ^ and functions such as sqrt, "
@@ -190,8 +190,9 @@ QString Explainer::prompt(const QVariantMap &input) {
            "- \"quote\" for one important sentence copied exactly from the textbooks, with its section in \"source\".\n"
            "Teach with pictures: at least three scenes must be a diagram, formula, graph, bars or compare, and at "
            "most one may be points. Diagrams should have three to eight boxes, with each arrow labelled by what "
-           "happens, like A[\"Ethanol\"] -->|\"oxidized\"| B[\"Acetaldehyde\"]. A formula's terms should explain "
-           "every symbol, in the order you mention them.";
+           "happens, like A[\"Raw data\"] -->|\"split\"| B[\"Chunks\"]. A formula's terms should explain "
+           "every symbol, in the order you mention them.\n"
+           "Teach only the material above. The examples here only show the format; never use their topics.";
     return out;
 }
 
@@ -345,8 +346,25 @@ QVariantMap Explainer::cached(const QVariantMap &input) const {
     return QJsonDocument::fromJson(file.readAll()).object().toVariantMap();
 }
 
+bool Explainer::hasMaterial(const QVariantMap &input) {
+    QString words = input.value("text").toString() + ' ' + input.value("notes").toString() + ' '
+                    + input.value("question").toString();
+    for (const QVariant &p : input.value("passages").toList())
+        words += ' ' + p.toMap().value("text").toString();
+    static const QRegularExpression letters(QStringLiteral("\\p{L}{2,}"));
+    int count = 0;
+    for (auto it = letters.globalMatch(words); it.hasNext() && count < 4; it.next())
+        ++count;
+    return count >= 4;
+}
+
 void Explainer::explain(const QVariantMap &input) {
     const QString key = input.value("key").toString();
+    if (!hasMaterial(input)) {
+        m_error = tr("There's no text here to explain yet.");
+        emit changed();
+        return;
+    }
     const QVariantMap known = cached(input);
     if (!known.isEmpty()) {
         emit ready(key, known);

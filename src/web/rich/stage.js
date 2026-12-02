@@ -604,6 +604,18 @@ var Stage = (function () {
                  if (host) host.setting('board', board)
                  if (lesson) show(scene, playing)
              })
+        // The voice, changed here like the board: from this scene on.
+        const voices = options.voices || []
+        let currentVoice = options.currentVoice || 'off'
+        $('voiceWrap').style.display = voices.length > 1 ? '' : 'none'
+        if (voices.length > 1)
+            menu('voiceButton', 'voiceMenu', voices, () => currentVoice, value => {
+                currentVoice = value
+                voice = value !== 'off'
+                $('volumeRow').style.display = voice ? 'flex' : 'none'
+                if (host) host.setting('voice', value)
+                if (lesson) show(scene, playing)
+            })
         $('speed').value = String(speed)
         showSpeed()
         $('speed').title = tr('Speed')

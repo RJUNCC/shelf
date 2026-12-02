@@ -4,6 +4,7 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Pdf
 import "numbering.js" as Numbering
+import "passage.js" as Passage
 
 // Reads a PDF with Qt's own renderer: scrolled or page by page, zoom, find,
 // highlights and notes on selected text, and the document's bookmarks and
@@ -38,6 +39,24 @@ FocusScope {
     }
     function goToPage(page) {
         view.goToPage(page, true)
+    }
+    // A citation opened this page: the lines there that best match the
+    // question get a soft highlight, until the reader clicks or moves on.
+    function showPassage(page, hint) {
+        page = parseInt(page)
+        goToPage(page)
+        const list = hint && hint.words ? hint.words : []
+        view.flash = { page: -1, paths: [] }
+        if (list.length === 0 || !reader.book.path)
+            return
+        const lines = pdfGeometry.lines(reader.book.path, page)
+        const run = Passage.bestLines(lines, list, 5)
+        if (!run)
+            return
+        let rects = []
+        for (let i = run[0]; i <= run[1]; ++i)
+            rects = rects.concat(lines[i].rects || [])
+        view.flash = { page: page, paths: Passage.toPaths(rects) }
     }
     function toggleOutline() {
         outlineOpen = !outlineOpen
@@ -185,7 +204,7 @@ FocusScope {
         if (!j || j.bookId !== reader.book.id || !reader.restored)
             return
         win.pendingJump = null
-        reader.goToPage(j.target)
+        reader.showPassage(j.target, j.hint)
     }
     Connections {
         target: win
@@ -615,6 +634,7 @@ FocusScope {
                 onPageChosen: page => reader.goToPage(page)
                 onAnnotationChosen: a => reader.goToPage(parseInt(a.location))
                 onAnnotationEdit: a => reader.editAnnotation(a)
+                onQuestionChosen: a => aiPanel.showSaved(a)
                 onPracticeRequested: index => win.openPractice(reader.book, reader.tocEntries, index)
             }
 
@@ -637,7 +657,10 @@ FocusScope {
                     mode: reader.mode
                     scrollSpeed: reader.scrollSpeed
                     highlights: reader.highlightsByPage
+                    // (The cited passage's highlight goes once the reader
+                    // selects something, or moves two pages away.)
                     onTextSelected: (page, text, paths, box) => {
+                        flash = { page: -1, paths: [] }
                         reader.selection = { page: page, text: text, paths: paths, existing: null }
                         selectionBar.placeAt(box.x, box.y, box.width, box.height, pageArea)
                     }
@@ -649,7 +672,12 @@ FocusScope {
                         reader.selection = { page: parseInt(a.location), text: a.text || "", paths: [], existing: a }
                         selectionBar.placeAt(box.x, box.y, box.width, box.height, pageArea)
                     }
-                    onCurrentPageChanged: if (reader.selection && reader.selection.page !== currentPage) reader.selection = null
+                    onCurrentPageChanged: {
+                        if (reader.selection && reader.selection.page !== currentPage)
+                            reader.selection = null
+                        if (flash.page >= 0 && Math.abs(currentPage - flash.page) > 1)
+                            flash = { page: -1, paths: [] }
+                    }
                 }
 
                 SelectionBar {
@@ -693,7 +721,7 @@ FocusScope {
                             i = outlinePanel.parents[i]
                         win.openPractice(reader.book, reader.tocEntries, Math.max(0, i))
                     }
-                    onSourceChosen: target => reader.goToPage(target)
+                    onSourceChosen: (target, hint) => reader.showPassage(target, hint)
                     onSaveRequested: (answer, action) => {
                         const id = reader.saveAiAnswer(answer, action, target)
                         // Later answers about this passage join the same highlight.

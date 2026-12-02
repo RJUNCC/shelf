@@ -34,6 +34,8 @@ Item {
     // grouped and titled by the chapter and section they fall in.
     property var outline: []
     property string filter: "all"   // "highlight", "note", "bookmark"
+    // The questions asked about the book (Ask this book) rather than notes.
+    property bool questions: false
 
     // The depth chapters sit at: below parts, when there are parts.
     readonly property int chapterDepth: {
@@ -108,7 +110,7 @@ Item {
 
     readonly property var items: {
         annotations.revision
-        return bookId ? annotations.list(bookId) : []
+        return bookId ? annotations.list(bookId).filter(a => (a.kind === "question") === notesView.questions) : []
     }
     readonly property var shown: items.map(a => Object.assign({}, a, placeOf(a))).filter(a => {
         if (filter === "note" && !(a.note && a.note.length))
@@ -138,7 +140,7 @@ Item {
             spacing: 4
             CompactField {
                 Layout.fillWidth: true
-                hint: qsTr("Search notes")
+                hint: notesView.questions ? qsTr("Search questions") : qsTr("Search notes")
                 onTextChanged: notesView.search = text
             }
             ToolbarButton {
@@ -150,6 +152,7 @@ Item {
         }
 
         Segmented {
+            visible: !notesView.questions
             Layout.fillWidth: true
             Layout.leftMargin: 10
             Layout.rightMargin: 10
@@ -248,7 +251,7 @@ Item {
                         Layout.fillHeight: true
                         Layout.preferredWidth: 3
                         radius: 1
-                        color: card.modelData.kind === "bookmark" ? theme.accent
+                        color: card.modelData.kind === "bookmark" || card.modelData.kind === "question" ? theme.accent
                              : notesView.swatch[card.modelData.color] || "#8a8a92"
                     }
                     ColumnLayout {
@@ -260,13 +263,15 @@ Item {
                             spacing: 6
                             Icon {
                                 name: card.modelData.kind === "bookmark" ? "bookmark-filled"
-                                    : card.modelData.kind === "highlight" ? "highlight" : "note"
+                                    : card.modelData.kind === "highlight" ? "highlight"
+                                    : card.modelData.kind === "question" ? "ask" : "note"
                                 size: 13
                                 color: card.modelData.kind === "bookmark" ? theme.accent : "#c4c4cc"
                             }
                             Label {
                                 text: card.modelData.kind === "bookmark" ? qsTr("Bookmark")
-                                    : card.modelData.kind === "highlight" ? qsTr("Highlight") : qsTr("Page note")
+                                    : card.modelData.kind === "highlight" ? qsTr("Highlight")
+                                    : card.modelData.kind === "question" ? qsTr("Question") : qsTr("Page note")
                                 font.pixelSize: 12
                                 opacity: 0.75
                             }
@@ -294,6 +299,7 @@ Item {
                             maximumLineCount: 4
                             elide: Text.ElideRight
                             font.pixelSize: 13
+                            font.weight: card.modelData.kind === "question" ? Font.DemiBold : Font.Normal
                             color: "#d8d8de"
                         }
                         // Long notes (AI answers especially) show their first
@@ -310,9 +316,13 @@ Item {
                             Label {
                                 id: noteLabel
                                 width: parent.width
-                                text: card.modelData.note || ""
+                                // Answers to questions lose their citations ([2]) here, which only
+                                // link in the answer panel.
+                                text: card.modelData.kind === "question" ? String(card.modelData.note || "").replace(/\s*\[\d+\]/g, "")
+                                                                         : card.modelData.note || ""
                                 // AI answers are Markdown; the user's own notes stay as typed.
-                                textFormat: (card.modelData.note || "").indexOf("✦ ") >= 0 ? Text.MarkdownText : Text.PlainText
+                                textFormat: card.modelData.kind === "question" || (card.modelData.note || "").indexOf("✦ ") >= 0
+                                            ? Text.MarkdownText : Text.PlainText
                                 wrapMode: Text.WordWrap
                                 font.pixelSize: 13
                                 color: theme.accent
@@ -357,7 +367,8 @@ Item {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: notesView.items.length === 0 ? qsTr("No notes yet") : qsTr("Nothing matches")
+                    text: notesView.items.length > 0 ? qsTr("Nothing matches")
+                          : notesView.questions ? qsTr("No questions yet") : qsTr("No notes yet")
                     font.pixelSize: 15
                 }
                 Label {
@@ -365,7 +376,9 @@ Item {
                     visible: notesView.items.length === 0
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: qsTr("Select text to highlight it or add a note. The bookmark button marks the page you're on.")
+                    text: notesView.questions
+                          ? qsTr("Questions you ask about this book (Ctrl+K) are kept here with their answers, under the chapters they're about.")
+                          : qsTr("Select text to highlight it or add a note. The bookmark button marks the page you're on.")
                     font.pixelSize: 12
                     opacity: 0.55
                 }
@@ -377,7 +390,8 @@ Item {
             Layout.leftMargin: 10
             Layout.rightMargin: 10
             Layout.bottomMargin: 10
-            visible: notesView.items.length > 0
+            // Copying, exporting and the graph are for notes.
+            visible: notesView.items.length > 0 && !notesView.questions
             ToolbarButton {
                 Layout.fillWidth: true
                 iconName: "copy"

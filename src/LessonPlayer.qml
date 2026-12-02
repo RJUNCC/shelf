@@ -32,6 +32,9 @@ Item {
             voiceRate: typeof voice !== "undefined" && voice.playbackPace,
             volume: Number(library.setting("lessonVolume", 1)),
             board: String(library.setting("lessonBoard", "whiteboard")),
+            voices: player.voiceChoices(),
+            currentVoice: library.setting("lessonVoice", true) === true && typeof voice !== "undefined" && voice.ready
+                          ? voice.current : "off",
             strings: {
                 "Ask about this…": qsTr("Ask about this…"),
                 "Captions": qsTr("Captions"),
@@ -53,6 +56,20 @@ Item {
         web.runJavaScript("Stage.load(" + JSON.stringify(lesson) + "," + JSON.stringify(options) + ")")
     }
     onLessonChanged: load()
+    // The voices already downloaded (switching between them is instant),
+    // and no voice: [{value: "<model>/<speaker>", label}].
+    function voiceChoices() {
+        if (typeof voice === "undefined")
+            return []
+        const here = voice.models.filter(m => voice.installed(m.id))
+        const list = []
+        for (const m of here)
+            for (const s of m.speakers)
+                list.push({ value: m.id + "/" + s.voice, label: (here.length > 1 ? m.label + " · " : "") + s.label })
+        if (list.length > 0)
+            list.push({ value: "off", label: qsTr("No voice") })
+        return list
+    }
     function pause() { if (pageReady) web.runJavaScript("Stage.pause()") }
     function toggle() { if (pageReady) web.runJavaScript("Stage.toggle()") }
     function setStatus(text) { if (pageReady) web.runJavaScript("Stage.setStatus(" + JSON.stringify(text) + ")") }
@@ -87,6 +104,15 @@ Item {
                 library.setSetting("lessonVolume", value)
             else if (key === "board")
                 library.setSetting("lessonBoard", value)
+            else if (key === "voice") {
+                if (value === "off") {
+                    library.setSetting("lessonVoice", false)
+                } else {
+                    library.setSetting("lessonVoice", true)
+                    if (voice.current !== value)
+                        voice.install(value)
+                }
+            }
         }
         function close() { player.closeRequested() }
     }
@@ -100,6 +126,10 @@ Item {
         webChannel: channel
         activeFocusOnPress: true
         backgroundColor: "#141418"
+        // Pressing Explain (a key or a click outside the page) must be enough
+        // for the voice to play; Chromium otherwise waits for a click inside
+        // the page and the first scene stays silent.
+        settings.playbackRequiresUserGesture: false
         url: "shelf://app/rich/lesson.html"
         onContextMenuRequested: request => request.accepted = true
         onNavigationRequested: request => {

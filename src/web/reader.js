@@ -35,6 +35,7 @@ const highlightColors = {
     green: '#6fd08c',
     blue: '#64b0f4',
     pink: '#f584b0',
+    passage: '#f5d547',   // a cited passage, shown for a moment
 }
 
 const fonts = {
@@ -267,7 +268,57 @@ const attachPageZones = doc => {
     }, { passive: true })
 }
 
+// A cited passage: the place, then the paragraph there that best matches
+// the question's words, under a soft highlight (underlined, so it shows on
+// dark themes too) until the reader clicks in the book.
+let passageCfi = null
+const clearPassage = () => {
+    if (!passageCfi) return
+    annotations.delete(passageCfi)
+    try { view.deleteAnnotation({ value: passageCfi }) } catch { /* gone with its section */ }
+    passageCfi = null
+}
+const showPassage = async (target, words) => {
+    clearPassage()
+    await view.goTo(target)
+    const list = (words || []).map(w => String(w).toLowerCase()).filter(w => w.length > 2)
+    if (!list.length) return
+    const stem = w => w.length > 5 ? w.slice(0, -1) : w
+    let best = null, bestScore = 0
+    for (const { doc, index } of view.renderer.getContents?.() ?? []) {
+        for (const el of doc.querySelectorAll('p, li, blockquote, dd, td, pre, h1, h2, h3, h4')) {
+            const text = el.textContent.toLowerCase()
+            if (text.trim().length < 20) continue
+            let score = 0
+            for (const w of list) if (text.includes(stem(w))) score += 1
+            // Between equals, the shorter paragraph says it more directly.
+            if (score > bestScore || (score === bestScore && best && score > 0 && text.length < best.length)) {
+                bestScore = score
+                best = { el, index, length: text.length }
+            }
+        }
+    }
+    if (!best) return
+    // From its first text to its last (a range around the element itself
+    // makes an empty CFI).
+    const doc = best.el.ownerDocument
+    const walker = doc.createTreeWalker(best.el, NodeFilter.SHOW_TEXT, { acceptNode: n => n.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP })
+    const first = walker.nextNode()
+    let last = first
+    for (let n = first; n; n = walker.nextNode()) last = n
+    if (!first) return
+    const range = doc.createRange()
+    range.setStart(first, 0)
+    range.setEnd(last, last.data.length)
+    const cfi = view.getCFI(best.index, range)
+    passageCfi = cfi
+    annotations.set(cfi, { location: cfi, color: 'passage', hasNote: true })
+    view.addAnnotation({ value: cfi })
+    await view.goTo(cfi)
+}
+
 window.shelf = {
+    showPassage: (target, words) => { showPassage(target, words).catch(() => {}) },
     next: () => view.next(),
     prev: () => view.prev(),
     goLeft: () => view.goLeft(),
@@ -282,8 +333,11 @@ window.shelf = {
         applyLayout()
     },
     setAnnotations: list => {
-        for (const cfi of annotations.keys()) view.deleteAnnotation({ value: cfi })
+        // The saved highlights again; a cited passage being shown stays.
+        for (const cfi of annotations.keys()) if (cfi !== passageCfi) view.deleteAnnotation({ value: cfi })
+        const passage = passageCfi ? annotations.get(passageCfi) : null
         annotations.clear()
+        if (passage) annotations.set(passageCfi, passage)
         for (const a of list) {
             annotations.set(a.location, a)
             view.addAnnotation({ value: a.location })
@@ -323,6 +377,7 @@ const main = async () => {
     applyLayout()
     view.addEventListener('load', ({ detail: { doc, index } }) => {
         attachPageZones(doc)
+        doc.addEventListener('pointerdown', () => clearPassage())
         doc.addEventListener('click', event => { if (event.detail === 3) selectSentence(doc, event) })
         // Selections settle after the pointer is released.
         doc.addEventListener('pointerup', () => setTimeout(() => {

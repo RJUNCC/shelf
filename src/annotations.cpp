@@ -23,7 +23,8 @@ bool validId(const QString &id) {
     return hex.match(id).hasMatch();
 }
 
-const QStringList kinds{"highlight", "note", "bookmark"};
+// "question": a question asked about the book and its answer (Ask this book).
+const QStringList kinds{"highlight", "note", "bookmark", "question"};
 const QStringList colors{"yellow", "green", "blue", "pink"};
 
 } // namespace

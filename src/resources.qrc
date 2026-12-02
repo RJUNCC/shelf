@@ -50,6 +50,7 @@
         <file alias="TipCard.qml">TipCard.qml</file>
         <file alias="studymatch.js">studymatch.js</file>
         <file alias="slideselect.js">slideselect.js</file>
+        <file alias="passage.js">passage.js</file>
         <file alias="ToolbarButton.qml">ToolbarButton.qml</file>
         <file>icons/bookmark-filled.svg</file>
         <file>icons/graph.svg</file>

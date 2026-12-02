@@ -522,6 +522,14 @@ FocusScope {
         if (!slide)
             return
         const input = lessonInput(question)
+        // A slide that's only a picture, not read yet: nothing to teach from
+        // (the AI would make a lesson up).
+        if (!explainer.canExplain(input) && (slide.links || []).length === 0) {
+            win.showToast(workspaces.importing.indexOf(deck.title) >= 0
+                          ? qsTr("Shelf is reading the text on these slides; try again in a moment.")
+                          : qsTr("This slide is a picture with no text Shelf can read. With Tesseract installed, Shelf reads such slides by itself."))
+            return
+        }
         lessonKey = input.key
         const known = explainer.cached(input)
         if (Object.keys(known).length > 0) {

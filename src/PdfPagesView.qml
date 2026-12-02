@@ -31,6 +31,8 @@ Item {
     // Highlights by page: { "12": [{ id, color, hasNote, paths }] }, with
     // paths as lists of points in PDF points.
     property var highlights: ({})
+    // A cited passage to point out: {page, paths} in PDF points, softly.
+    property var flash: ({ page: -1, paths: [] })
 
     readonly property bool paged: mode !== "scroll"
     readonly property int pageCount: document.status === PdfDocument.Ready ? document.pageCount : 0
@@ -347,6 +349,30 @@ Item {
                                 radius: 2
                                 color: root.colors[modelData.color] || root.colors.yellow
                             }
+                        }
+                    }
+                    // The passage a citation opened, in a soft yellow with a
+                    // mark in the margin, so it's easy to find but not loud.
+                    Shape {
+                        anchors.fill: parent
+                        visible: root.flash.page === slot.index
+                        preferredRendererType: Shape.CurveRenderer
+                        ShapePath {
+                            strokeWidth: -1
+                            fillColor: Qt.alpha("#f5d547", 0.28)
+                            scale: Qt.size(slot.pageScale, slot.pageScale)
+                            PathMultiline { paths: root.flash.page === slot.index ? root.flash.paths : [] }
+                        }
+                        Rectangle {
+                            readonly property var box: root.flash.page === slot.index && root.flash.paths.length
+                                                       ? slot.bounds(root.flash.paths) : Qt.rect(0, 0, 0, 0)
+                            visible: box.width > 0
+                            x: box.x * slot.pageScale - 9
+                            y: box.y * slot.pageScale
+                            width: 4
+                            height: box.height * slot.pageScale
+                            radius: 2
+                            color: "#e0a800"
                         }
                     }
                     Shape {

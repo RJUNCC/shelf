@@ -36,6 +36,11 @@ public:
     Q_INVOKABLE void explain(const QVariantMap &input);
     // The lesson already written for this input, or an empty map.
     Q_INVOKABLE QVariantMap cached(const QVariantMap &input) const;
+    // Whether there is anything to teach from: text, book passages, or a
+    // question. Without it a model invents a lesson (once, glycolysis from
+    // the prompt's own examples), so none is written.
+    static bool hasMaterial(const QVariantMap &input);
+    Q_INVOKABLE bool canExplain(const QVariantMap &input) const { return hasMaterial(input); }
     Q_INVOKABLE void cancel();
 
     // The topics of an exam review (what a teacher says the next exam

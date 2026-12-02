@@ -158,6 +158,11 @@ FocusScope {
     readonly property var currentTheme: themeInfo(readingTheme)
 
     function call(script) { web.runJavaScript("window.shelf && window.shelf." + script) }
+    // A citation opened this place: the paragraph there that best matches
+    // the question gets a soft highlight (src/web/reader.js).
+    function showPassage(target, hint) {
+        call("showPassage(" + JSON.stringify(target) + "," + JSON.stringify(hint && hint.words ? hint.words : []) + ")")
+    }
     function setFontScale(value) {
         fontScale = Math.max(60, Math.min(220, value))
         library.setSetting("epubFontScale", fontScale)
@@ -197,7 +202,7 @@ FocusScope {
         if (!j || j.bookId !== reader.book.id || !reader.loaded)
             return
         win.pendingJump = null
-        reader.call("goTo(" + JSON.stringify(j.target) + ")")
+        reader.showPassage(j.target, j.hint)
     }
     Connections {
         target: win
@@ -519,6 +524,7 @@ FocusScope {
                 onChosen: target => reader.call("goTo(" + JSON.stringify(target) + ")")
                 onAnnotationChosen: a => reader.call("goTo(" + JSON.stringify(a.location) + ")")
                 onAnnotationEdit: a => reader.editAnnotation(a)
+                onQuestionChosen: a => aiPanel.showSaved(a)
                 onPracticeRequested: index => win.openPractice(reader.book, reader.tocEntries, index)
             }
 
@@ -590,7 +596,7 @@ FocusScope {
                             i = outlinePanel.parents[i]
                         win.openPractice(reader.book, reader.tocEntries, Math.max(0, i))
                     }
-                    onSourceChosen: target => reader.call("goTo(" + JSON.stringify(target) + ")")
+                    onSourceChosen: (target, hint) => reader.showPassage(target, hint)
                     onSaveRequested: (answer, action) => {
                         const id = reader.saveAiAnswer(answer, action, target)
                         // Later answers about this passage join the same highlight.

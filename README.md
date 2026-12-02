@@ -34,6 +34,12 @@ An organized library and reader for EPUB and PDF books, built for Omarchy.
   opens the book or slide there), and suggests Wikipedia articles you can save
   as books. Follow-up questions keep the conversation. Explanations need the
   local AI; without it, Ask still finds the passages and articles.
+- **Questions you ask a book are kept** (*Q&A* beside Outline and Notes in the
+  reader's panel), under the chapters they're about, with their answers and
+  sources; click one to see it again. They sync and are backed up like notes.
+- **Citations show where they point**: following one (from Ask this book,
+  Ask, or search) opens the place with the lines that match your question in
+  a soft yellow, until you click or move on.
 - **Slides that are only pictures** (photographed or scanned pages) are read
   with Tesseract in the background, when it's installed: they get titles,
   can be searched, explained and asked about, and their text can be selected

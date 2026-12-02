@@ -24,6 +24,8 @@ Rectangle {
     signal pageChosen(int page)
     signal annotationChosen(var annotation)
     signal annotationEdit(var annotation)
+    // A question asked earlier, to show again with its answer.
+    signal questionChosen(var annotation)
 
     color: "#121215"
 
@@ -192,6 +194,15 @@ Rectangle {
                 checked: panel.view === "notes"
                 onClicked: panel.view = "notes"
             }
+            ToolbarButton {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                iconName: "ask"
+                label: questionsView.items.length > 0 ? qsTr("Q&A (%1)").arg(questionsView.items.length.toLocaleString(Qt.locale(), 'f', 0)) : qsTr("Q&A")
+                tip: qsTr("The questions you've asked about this book, by chapter")
+                checked: panel.view === "questions"
+                onClicked: panel.view = "questions"
+            }
         }
 
         Rectangle { Layout.fillWidth: true; height: 1; color: "#222228" }
@@ -356,6 +367,17 @@ Rectangle {
             outline: panel.entries
             onChosen: annotation => panel.annotationChosen(annotation)
             onEditRequested: annotation => panel.annotationEdit(annotation)
+        }
+        NotesView {
+            id: questionsView
+            questions: true
+            visible: panel.view === "questions"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            book: panel.book
+            outline: panel.entries
+            onChosen: annotation => panel.questionChosen(annotation)
+            onEditRequested: annotation => panel.questionChosen(annotation)
         }
 
         GridView {

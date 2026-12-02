@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "passage.js" as Passage
 
 // Ask Shelf: a question about anything being studied, answered from the
 // books and slides in scope with citations, the passages worth reading
@@ -45,11 +46,11 @@ Popup {
         asker.ask(q, scope)
         question.text = ""
     }
-    function openPassage(p) {
+    function openPassage(p, question) {
         if (p.kind === "slide")
             win.openWorkspaceAt(p.id, p.deckId, p.target)
         else
-            win.openBookAt(p.id, p.format === "pdf" ? parseInt(p.target) : p.target)
+            win.openBookAt(p.id, p.format === "pdf" ? parseInt(p.target) : p.target, { words: Passage.words(question || "") })
         sheet.close()
     }
     // "[2]" become links to their passage.
@@ -180,7 +181,7 @@ Popup {
                             const n = parseInt(link.slice(7))
                             const p = (entry.modelData.passages || []).find(x => x.n === n)
                             if (p)
-                                sheet.openPassage(p)
+                                sheet.openPassage(p, entry.modelData.question)
                         } else {
                             Qt.openUrlExternally(link)
                         }
@@ -260,7 +261,7 @@ Popup {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: sheet.openPassage(card.modelData.passage)
+                            onClicked: sheet.openPassage(card.modelData.passage, entry.modelData.question)
                         }
                     }
                 }

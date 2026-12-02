@@ -212,3 +212,6 @@ body[data-board="chalkboard"] .katex, body[data-board="chalkboard"] .katex * { t
 footer .speed { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 footer .speed input { width: 100px; accent-color: var(--accent); }
 footer .speed span { min-width: 3.4em; font-variant-numeric: tabular-nums; }
+
+/* The voice list can be long: it scrolls. */
+#voiceMenu { max-height: 60vh; overflow-y: auto; }

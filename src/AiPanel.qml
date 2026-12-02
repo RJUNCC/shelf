@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "passage.js" as Passage
 import Shelf
 
 // Asks the local model about a passage: explain, summarize, quiz, or any
@@ -21,7 +22,13 @@ Rectangle {
     // The passages found for it, numbered as the answer cites them.
     property var sources: []
     property string pendingQuestion: ""
-    signal sourceChosen(var target)
+    // A citation was clicked: where it is, and words to find the passage by.
+    signal sourceChosen(var target, var hint)
+    // The question the book answer is about, for pointing out passages.
+    property string askedQuestion: ""
+    // A question asked earlier (from the Q&A list), shown with its answer.
+    property var savedAnswer: null
+    readonly property string answerText: savedAnswer ? savedAnswer.answer : request.answer
     signal practiceRequested()
     // Typing a question: the reader's page keys must not fire.
     readonly property bool typing: questionField.activeFocus
@@ -64,6 +71,8 @@ Rectangle {
                               question: question || "" })
     }
     function askBook(question) {
+        askedQuestion = question
+        savedAnswer = null
         sources = []
         saved = false
         pendingQuestion = question
@@ -91,7 +100,7 @@ Rectangle {
     function openSource(n) {
         for (const s of sources)
             if (s.n === n) {
-                sourceChosen(s.target)
+                sourceChosen(s.target, { words: Passage.words(askedQuestion) })
                 return
             }
     }
@@ -102,12 +111,42 @@ Rectangle {
         pendingQuestion = ""
         request.clear()
         questionField.text = ""
+        savedAnswer = null
         target = newTarget
         if (ollama.status !== "ready")
             ollama.refresh()
         // A question about the book is typed straight away.
         if (newTarget && newTarget.book)
             Qt.callLater(() => questionField.forceActiveFocus())
+    }
+    // Shows a question asked earlier, with its answer and sources.
+    function showSaved(a) {
+        open({ book: true })
+        askedQuestion = a.text || ""
+        sources = a.sources || []
+        savedAnswer = { answer: a.note || "" }
+    }
+    // Every answer about the book is kept with the book (a "question"
+    // annotation: it syncs and is backed up like notes), placed by its
+    // first source: the page of a PDF, the chapter of an EPUB.
+    function keepAnswer() {
+        if (!bookMode || !book.id || askedQuestion === "" || request.answer === "")
+            return
+        const first = sources.length ? sources[0] : null
+        const pdf = book.format === "pdf"
+        annotations.add(book.id, {
+            kind: "question", text: askedQuestion, note: request.answer,
+            location: pdf && first ? String(first.target) : "",
+            chapter: !pdf && first ? first.label : "",
+            sources: sources.map(s => ({ n: s.n, label: s.label, target: s.target, text: String(s.text || "").slice(0, 600) }))
+        })
+    }
+    Connections {
+        target: request
+        function onFinished() {
+            if (panel.bookMode && request.action === "book" && !panel.savedAnswer)
+                panel.keepAnswer()
+        }
     }
     function close() {
         request.cancel()
@@ -248,7 +287,7 @@ Rectangle {
             id: answerScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: request.answer !== "" || request.running || request.error !== "" || panel.pendingQuestion !== ""
+            visible: panel.answerText !== "" || request.running || request.error !== "" || panel.pendingQuestion !== ""
                      || (panel.bookMode && panel.sources.length === 0 && questionField.text !== "" && !request.running)
             clip: true
             contentWidth: availableWidth
@@ -257,8 +296,8 @@ Rectangle {
                 width: answerScroll.availableWidth
                 spacing: 8
                 Label {
-                    visible: request.answer !== "" || request.running
-                    text: panel.actionLabel.toUpperCase()
+                    visible: panel.answerText !== "" || request.running
+                    text: panel.savedAnswer ? qsTr("ANSWER (ASKED EARLIER)") : panel.actionLabel.toUpperCase()
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
                     opacity: 0.55
@@ -286,12 +325,20 @@ Rectangle {
                 }
                 // The answer, with formulas, diagrams and charts drawn, and
                 // where each cited passage is (click to go there).
+                // The question, above its answer.
+                Label {
+                    visible: panel.bookMode && panel.askedQuestion !== "" && panel.answerText !== ""
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.weight: Font.DemiBold
+                    text: "“" + panel.askedQuestion + "”"
+                }
                 RichText {
                     Layout.fillWidth: true
-                    visible: request.answer !== ""
-                    text: panel.linked(request.answer)
-                    partial: request.running
-                    sources: panel.bookMode && !request.running && request.answer !== "" ? panel.sources : []
+                    visible: panel.answerText !== ""
+                    text: panel.linked(panel.answerText)
+                    partial: request.running && !panel.savedAnswer
+                    sources: panel.bookMode && !request.running && panel.answerText !== "" ? panel.sources : []
                     flickable: answerScroll.contentItem
                     background: panel.color
                     onLinkActivated: link => {
@@ -340,11 +387,11 @@ Rectangle {
                 onClicked: request.cancel()
             }
             ToolbarButton {
-                visible: request.answer !== "" && !request.running
+                visible: panel.answerText !== "" && !request.running
                 iconName: "copy"
                 tip: qsTr("Copy")
                 onClicked: {
-                    annotations.copyToClipboard(request.answer)
+                    annotations.copyToClipboard(panel.answerText)
                     win.showToast(qsTr("Copied."))
                 }
             }

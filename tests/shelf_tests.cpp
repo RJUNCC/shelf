@@ -1370,6 +1370,57 @@ private slots:
     // Ask Shelf: passages from books and slides compete together (at most a
     // few from one source), the model's answer is checked against them, and
     // further reading comes from saved articles and Wikipedia.
+    // No lesson is written from nothing: a slide that's only a picture,
+    // unread, has no text, and a model would invent a topic for it.
+    // A citation opens its book with the lines that match the question
+    // pointed out (passage.js), and questions asked about a book are kept
+    // as annotations of their own kind.
+    void citedPassagesAndQuestions() {
+        QFile file(QStringLiteral(SOURCE_DIR) + "/passage.js");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QString script = QString::fromUtf8(file.readAll());
+        script.remove(".pragma library");
+        QJSEngine engine;
+        engine.evaluate(script);
+        QVERIFY(!engine.hasError());
+        QCOMPARE(engine.evaluate("words(\"What does the NameNode keep, and why are blocks replicated?\").join(',')").toString(),
+                 QString("namenode,keep,blocks,replicated"));
+        engine.evaluate(R"(var lines = [
+            {text: "Chapter 3 The Hadoop Distributed Filesystem"},
+            {text: "HDFS stores very large files on clusters."},
+            {text: "The namenode manages the filesystem namespace."},
+            {text: "It keeps the metadata for all files and blocks."},
+            {text: "Datanodes store and retrieve blocks."},
+            {text: "Unrelated footer text."}])");
+        QCOMPARE(engine.evaluate("bestLines(lines, ['namenode', 'keep', 'blocks'], 5).join('-')").toString(), QString("2-4"));
+        QVERIFY(engine.evaluate("bestLines(lines, ['mapreduce'], 5)").isNull());
+
+        QTemporaryDir dir;
+        Annotations notes(dir.filePath("annotations"));
+        const QString book = "0123456789abcdef";
+        const QString id = notes.add(book, {{"kind", "question"}, {"text", "What does the NameNode keep?"},
+                                            {"note", "The metadata [1]."}, {"location", "42"},
+                                            {"sources", QVariantList{QVariantMap{{"n", 1}, {"label", "p. 43"}, {"target", 42}}}}});
+        const QVariantMap q = notes.get(book, id);
+        QCOMPARE(q.value("kind").toString(), QString("question"));
+        QCOMPARE(q.value("sources").toList().size(), 1);
+        QCOMPARE(q.value("note").toString(), QString("The metadata [1]."));
+    }
+
+    void lessonsNeedMaterial() {
+        QVERIFY(!Explainer::hasMaterial({{"text", ""}, {"notes", ""}, {"question", ""}}));
+        QVERIFY(!Explainer::hasMaterial({{"text", "  12  "}}));
+        QVERIFY(Explainer::hasMaterial({{"text", "HDFS stores large files across machines"}}));
+        QVERIFY(Explainer::hasMaterial({{"text", ""}, {"question", "What does the NameNode keep track of?"}}));
+        QVERIFY(Explainer::hasMaterial({{"text", ""}, {"passages", QVariantList{QVariantMap{{"text", "Blocks are replicated three times"}}}}}));
+        Explainer explainer(nullptr, QTemporaryDir().path());
+        QSignalSpy ready(&explainer, &Explainer::ready);
+        explainer.explain({{"key", "k"}, {"text", ""}});
+        QCOMPARE(ready.size(), 0);
+        QVERIFY(!explainer.property("error").toString().isEmpty());
+        QVERIFY(!Explainer::prompt({{"text", "x"}}).contains("lycolysis"));
+    }
+
     void askingAboutAnything() {
         QList<BookSearch::Unit> units;
         QList<Asker::Source> sources;
