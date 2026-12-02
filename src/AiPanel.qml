@@ -86,7 +86,7 @@ Rectangle {
     function linked(answer) {
         if (!bookMode)
             return answer
-        return answer.replace(/\[(\d+)\]/g, (m, n) => "[\\[" + n + "\\]](source:" + n + ")")
+        return answer.replace(/\[(\d+)\]/g, (m, n) => "[&#91;" + n + "&#93;](source:" + n + ")")
     }
     function openSource(n) {
         for (const s of sources)

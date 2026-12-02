@@ -1,5 +1,10 @@
 #pragma once
 
+#include <QHash>
+#include <QJsonObject>
+#include <atomic>
+#include <memory>
+
 #include <QObject>
 #include <QVariant>
 
@@ -24,9 +29,11 @@ class Workspaces : public QObject {
 
 public:
     explicit Workspaces(Library *library, FilePicker *picker, const QString &directory = {}, QObject *parent = nullptr);
+    ~Workspaces() override { *m_stop = true; }
 
     QVariantList list() const;
-    QString importing() const { return m_importing; }
+    // While nothing is imported, what OCR is reading ("Reading the text on …").
+    QString importing() const { return m_importing.isEmpty() ? m_ocrStatus : m_importing; }
     bool hasLibreOffice() const;
 
     Q_INVOKABLE QString create(const QString &name);
@@ -88,6 +95,14 @@ public:
 
     // For sync: a workspace's workspace.json as stored (without its id and
     // when it changed), put back or taken out whole.
+    // The words OCR read on a slide that is only a picture: [{t, x, y, w,
+    // h, line}] in PDF points and reading order, or [] (the slide has real
+    // text, or hasn't been read).
+    Q_INVOKABLE QVariantList ocrWords(const QString &id, const QString &deckId, int slide);
+    // Looks for decks whose slides are pictures with no text, and reads
+    // them with tesseract in the background, one at a time.
+    void queueOcr();
+
     QVariantMap record(const QString &id) const;
     void putRecord(const QString &id, const QVariantMap &workspace);
     void dropRecord(const QString &id) { remove(id); }
@@ -104,6 +119,7 @@ private:
     bool save(const QString &id, QVariantMap workspace);
     void importNext();
     void renameFolderTo(const QString &id, const QString &from, const QString &to);
+    void ocrNext();
 
     Library *m_library;
     FilePicker *m_picker;
@@ -112,4 +128,10 @@ private:
     QString m_importing;
     QList<QPair<QString, QString>> m_queue;   // (workspace, file) waiting to be imported
     bool m_busy = false;
+    QList<QPair<QString, QString>> m_ocrQueue;   // (workspace, deck) to read
+    bool m_ocrBusy = false;
+    bool m_toldNoTesseract = false;
+    QString m_ocrStatus;
+    std::shared_ptr<std::atomic_bool> m_stop = std::make_shared<std::atomic_bool>(false);
+    QHash<QString, QJsonObject> m_ocrCache;      // OCR file → its contents
 };

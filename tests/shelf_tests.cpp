@@ -23,6 +23,8 @@
 #include "sync.h"
 #include "sorter.h"
 #include "articlebook.h"
+#include "slideocr.h"
+#include "asker.h"
 #include "zipreader.h"
 #include "explainer.h"
 #include "slides.h"
@@ -1363,6 +1365,146 @@ private slots:
     // little, neighbouring slides on the topic form one section, a topic no
     // slide is about gets none, and the lines with its words are the ones
     // to read.
+    // Slides that are only pictures: tesseract's words become the slide's
+    // title and text, and can be selected by dragging over them.
+    // Ask Shelf: passages from books and slides compete together (at most a
+    // few from one source), the model's answer is checked against them, and
+    // further reading comes from saved articles and Wikipedia.
+    void askingAboutAnything() {
+        QList<BookSearch::Unit> units;
+        QList<Asker::Source> sources;
+        for (int i = 0; i < 5; ++i) {
+            units << BookSearch::Unit{i, QString("p. %1").arg(i + 1), "MapReduce map reduce shuffle example " + QString::number(i), {}};
+            sources << Asker::Source{"book", "b1", "Hadoop Guide", {}, "pdf"};
+        }
+        units << BookSearch::Unit{3, "slide 4", "MapReduce: map then reduce", {}};
+        sources << Asker::Source{"slide", "w1", "mapreduce", "d1", {}};
+        units << BookSearch::Unit{0, "slide 1", "Spark RDDs", {}};
+        sources << Asker::Source{"slide", "w1", "spark", "d2", {}};
+        const QVariantList picked = Asker::pick(units, sources, "I don't understand MapReduce", 8, 3);
+        QCOMPARE(picked.size(), 4);   // three from the book at most, and the slide; Spark doesn't match
+        int fromBook = 0;
+        for (const QVariant &v : picked)
+            fromBook += v.toMap().value("kind").toString() == "book";
+        QCOMPARE(fromBook, 3);
+        QCOMPARE(picked[0].toMap().value("n").toInt(), 1);
+        QVERIFY(Asker::prompt("What is MapReduce?", picked, {}).contains("[1] ("));
+        QCOMPARE(Asker::searchQuery("I don't really understand MapReduce, can you highlight some text or give me a resource that'll help me understand it better"),
+                 QString("MapReduce"));
+        QCOMPARE(Asker::searchQuery("What's the difference between a NameNode and a DataNode?"), QString("difference between NameNode DataNode"));
+        QCOMPARE(Asker::searchQuery("how does it work?"), QString("work"));
+
+        // Citations of passages that don't exist go; read picks are checked.
+        const QVariantMap a = Asker::parseAnswer(
+            R"({"answer":"Map then reduce [1], see [9].","read":[{"n":2,"why":"Shows the shuffle"},{"n":2,"why":"again"},{"n":7,"why":"none"}],"learnMore":["MapReduce","mapreduce","Hadoop"]})",
+            picked);
+        QCOMPARE(a.value("answer").toString(), QString("Map then reduce [1], see ."));
+        QCOMPARE(a.value("read").toList().size(), 1);
+        QCOMPARE(a.value("read").toList()[0].toMap().value("why").toString(), QString("Shows the shuffle"));
+        QCOMPARE(a.value("terms").toStringList(), (QStringList{"MapReduce", "Hadoop"}));
+        // Descriptions of passages aren't topics.
+        QVERIFY(Asker::parseAnswer(R"({"answer":"x","read":[],"learnMore":["Hadoop_Demo, slide 23: Explains the **Map** step","**Word count**"]})", picked)
+                    .value("terms").toStringList() == QStringList{"Word count"});
+        const QVariantList wiki = Asker::parseWikipedia(R"({"pages":[{"key":"MapReduce","title":"MapReduce","description":"Programming model"},{"title":"no key"}]})");
+        QCOMPARE(wiki.size(), 1);
+        QCOMPARE(wiki[0].toMap().value("url").toString(), QString("https://en.wikipedia.org/wiki/MapReduce"));
+
+        // The whole way, with a stand-in model and Wikipedia.
+        QTemporaryDir dir;
+        Library library(dir.filePath("data"), dir.filePath("cache"));
+        Workspaces workspaces(&library, nullptr, dir.filePath("ws"));
+        const QString ws = workspaces.create("Cloud");
+        QVariantMap w = workspaces.record(ws);
+        w["decks"] = QVariantList{
+            QVariantMap{{"id", "d1"}, {"title", "mapreduce"}, {"slides", QVariantList{
+                QVariantMap{{"title", "MapReduce"}, {"paragraphs", QVariantList{QVariantMap{{"text", "Map emits key value pairs; reduce sums them"}}}}}}}},
+            QVariantMap{{"id", "d2"}, {"title", "yarn"}, {"slides", QVariantList{
+                QVariantMap{{"title", "YARN"}, {"paragraphs", QVariantList{QVariantMap{{"text", "Resource manager"}}}}}}}}};
+        workspaces.putRecord(ws, w);
+        Asker asker(&library, &workspaces, nullptr);
+        QString asked;
+        asker.setAsk([&](const QString &, const QString &prompt, const QJsonObject &, const Asker::Reply &done) {
+            asked = prompt;
+            QTimer::singleShot(0, [done]() {
+                done(R"({"answer":"MapReduce has two steps [1].","read":[{"n":1,"why":"The two steps"}],"learnMore":["MapReduce"]})", {});
+            });
+        });
+        QStringList fetched;
+        asker.setFetch([&](const QUrl &url, const std::function<void(const QByteArray &)> &done) {
+            fetched << url.toString();
+            done(R"({"pages":[{"key":"MapReduce","title":"MapReduce","description":"Programming model"}]})");
+        });
+        asker.ask("I don't really understand MapReduce", "workspace:" + ws);
+        QTRY_COMPARE(asker.state(), QString("done"));
+        QVERIFY(asked.contains("Map emits key value pairs"));
+        QVERIFY(!asked.contains("Resource manager"));
+        const QVariantMap e = asker.history().last().toMap();
+        QCOMPARE(e.value("answer").toString(), QString("MapReduce has two steps [1]."));
+        const QVariantMap first = e.value("read").toList()[0].toMap().value("passage").toMap();
+        QCOMPARE(first.value("kind").toString(), QString("slide"));
+        QCOMPARE(first.value("deckId").toString(), QString("d1"));
+        QCOMPARE(first.value("target").toInt(), 0);
+        QTRY_COMPARE(asker.history().last().toMap().value("learnMore").toList().size(), 1);
+        QVERIFY(fetched.first().contains("q=MapReduce"));
+        QCOMPARE(asker.scopeName("workspace:" + ws), QString("Cloud"));
+
+        // A follow-up carries the conversation.
+        asker.ask("And the shuffle?", "workspace:" + ws);
+        QTRY_COMPARE(asker.state(), QString("done"));
+        QVERIFY(asked.contains("Earlier in this conversation"));
+        QCOMPARE(asker.history().size(), 2);
+        asker.clear();
+        QVERIFY(asker.history().isEmpty());
+    }
+
+    void picturesOfSlidesAreRead() {
+        // Two lines; the first printed larger (the title). Pixels at 2 px/pt.
+        const QByteArray tsv =
+            "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+            "1\t1\t0\t0\t0\t0\t0\t0\t800\t600\t-1\t\n"
+            "5\t1\t1\t1\t1\t1\t100\t60\t200\t60\t95\tMapReduce\n"
+            "5\t1\t1\t1\t1\t2\t320\t60\t160\t60\t94\tbasics\n"
+            "5\t1\t2\t1\t1\t1\t100\t200\t80\t24\t90\tMap\n"
+            "5\t1\t2\t1\t1\t2\t190\t200\t120\t24\t91\temits\n"
+            "5\t1\t2\t1\t1\t3\t320\t200\t100\t24\t92\tpairs.\n"
+            "5\t1\t2\t1\t2\t1\t100\t240\t110\t24\t90\tReduce\n"
+            "5\t1\t2\t1\t2\t2\t220\t240\t120\t24\t-1\t\n"
+            "5\t1\t2\t1\t2\t3\t220\t240\t120\t24\t88\tsums.\n";
+        const QList<SlideOcr::Word> words = SlideOcr::parseTsv(tsv, 2.0);
+        QCOMPARE(words.size(), 7);
+        QCOMPARE(words[0].text, QString("MapReduce"));
+        QCOMPARE(words[0].box, QRectF(50, 30, 100, 30));
+        QCOMPARE(words[2].line, 1);
+        QCOMPARE(words[5].line, 2);
+        const Slides::Slide slide = SlideOcr::toSlide(words);
+        QCOMPARE(slide.title, QString("MapReduce basics"));
+        QCOMPARE(slide.paragraphs.size(), 2);
+        QCOMPARE(slide.paragraphs[0].text, QString("Map emits pairs."));
+        QCOMPARE(SlideOcr::fromJson(SlideOcr::toJson(words)).size(), 7);
+
+        QFile file(QStringLiteral(SOURCE_DIR) + "/slideselect.js");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QString script = QString::fromUtf8(file.readAll());
+        script.remove(".pragma library");
+        QJSEngine engine;
+        engine.evaluate(script);
+        QVERIFY(!engine.hasError());
+        QJsonArray list;
+        for (const SlideOcr::Word &w : words)
+            list.append(QJsonObject{{"t", w.text}, {"x", w.box.x()}, {"y", w.box.y()}, {"w", w.box.width()},
+                                    {"h", w.box.height()}, {"line", w.line}});
+        engine.globalObject().setProperty("words", engine.toScriptValue(list.toVariantList()));
+        // A drag from "emits" down to "Reduce": two lines, one box each.
+        QJSValue r = engine.evaluate("select(words, {x: 100, y: 105}, {x: 60, y: 125}, 'drag')");
+        QCOMPARE(r.property("text").toString(), QString("emits pairs.\nReduce"));
+        QCOMPARE(r.property("boxes").property("length").toInt(), 2);
+        // A double click takes a word, a triple click its line, and a click
+        // far from any text nothing.
+        QCOMPARE(engine.evaluate("select(words, {x: 70, y: 45}, null, 'word').text").toString(), QString("MapReduce"));
+        QCOMPARE(engine.evaluate("select(words, {x: 120, y: 105}, null, 'sentence').text").toString(), QString("Map emits pairs."));
+        QVERIFY(engine.evaluate("select(words, {x: 390, y: 290}, null, 'word')").isNull());
+    }
+
     void studySectionsAreFound() {
         QFile file(QStringLiteral(SOURCE_DIR) + "/studymatch.js");
         QVERIFY(file.open(QIODevice::ReadOnly));

@@ -3,6 +3,7 @@
 #include "filepicker.h"
 #include "library.h"
 #include "slides.h"
+#include "slideocr.h"
 #include "zipreader.h"
 
 #include <QCollator>
@@ -11,6 +12,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPdfBookmarkModel>
@@ -21,6 +23,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QThread>
+#include <QTimer>
 #include <QUrl>
 #include <QUuid>
 #include <QXmlStreamReader>
@@ -68,6 +71,8 @@ Workspaces::Workspaces(Library *library, FilePicker *picker, const QString &dire
                       ? QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/shelf/workspaces"
                       : directory) {
     QDir().mkpath(m_directory);
+    // Picture-only slides are read a while after starting, so starting stays quick.
+    QTimer::singleShot(20000, this, &Workspaces::queueOcr);
     if (m_picker) {
         m_picker->kind = "slides";
         connect(m_picker, &FilePicker::picked, this, [this](const QStringList &paths) {
@@ -451,6 +456,7 @@ void Workspaces::importNext() {
                     decks << deck;
                     w["decks"] = decks;
                     self->save(id, w);
+                    self->queueOcr();
                 }
             }
             self->importNext();
@@ -458,6 +464,145 @@ void Workspaces::importNext() {
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     worker->start(QThread::LowPriority);
+}
+
+// --- Picture-only slides --------------------------------------------------
+
+namespace {
+bool slideHasText(const QVariant &slide) { return !Slides::Slide::fromMap(slide.toMap()).text().trimmed().isEmpty(); }
+} // namespace
+
+void Workspaces::queueOcr() {
+    bool waiting = false;
+    for (const QFileInfo &info : QDir(m_directory).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QVariantMap w = load(info.fileName());
+        for (const QVariant &v : w.value("decks").toList()) {
+            const QVariantMap deck = v.toMap();
+            if (deck.value("pdf").toString().isEmpty() || deck.contains("ocr"))
+                continue;
+            const QVariantList slides = deck.value("slides").toList();
+            if (std::all_of(slides.begin(), slides.end(), slideHasText))
+                continue;
+            const QPair<QString, QString> key(info.fileName(), deck.value("id").toString());
+            if (!m_ocrQueue.contains(key))
+                m_ocrQueue << key;
+            waiting = true;
+        }
+    }
+    if (waiting && SlideOcr::findTesseract().isEmpty()) {
+        m_ocrQueue.clear();
+        if (!m_toldNoTesseract) {
+            m_toldNoTesseract = true;
+            emit message(tr("Some slides are pictures with no text. Install Tesseract (free) so Shelf can read them."));
+        }
+        return;
+    }
+    ocrNext();
+}
+
+void Workspaces::ocrNext() {
+    if (m_ocrBusy || m_ocrQueue.isEmpty())
+        return;
+    const QPair<QString, QString> next = m_ocrQueue.takeFirst();
+    const QString id = next.first, deckId = next.second;
+    const QVariantMap w = load(id);
+    QVariantMap deck;
+    for (const QVariant &v : w.value("decks").toList())
+        if (v.toMap().value("id").toString() == deckId)
+            deck = v.toMap();
+    if (deck.isEmpty() || deck.contains("ocr")) {
+        ocrNext();
+        return;
+    }
+    QList<int> pages;
+    const QVariantList slides = deck.value("slides").toList();
+    for (int i = 0; i < slides.size(); ++i)
+        if (!slideHasText(slides[i]))
+            pages << i;
+    m_ocrBusy = true;
+    const QString title = deck.value("title").toString();
+    m_ocrStatus = tr("Reading the text on %n slide(s) of %1…", "", int(pages.size())).arg(title);
+    emit importingChanged();
+
+    const QString pdf = folder(id) + "/" + deck.value("pdf").toString();
+    const QString file = "decks/" + deckId + ".ocr.json";
+    const QString target = folder(id) + "/" + file;
+    const QString tesseract = SlideOcr::findTesseract();
+    const auto stop = m_stop;
+    QPointer<Workspaces> self(this);
+    QThread *worker = QThread::create([=]() {
+        const QHash<int, QList<SlideOcr::Word>> words = SlideOcr::read(pdf, pages, tesseract, *stop, [=](int done, int total) {
+            QMetaObject::invokeMethod(qApp, [self, title, done, total]() {
+                if (!self)
+                    return;
+                self->m_ocrStatus = tr("Reading the text on %1: slide %2 of %3…").arg(title).arg(done).arg(total);
+                emit self->importingChanged();
+            });
+        });
+        if (*stop)
+            return;
+        QJsonObject byPage;
+        for (auto it = words.begin(); it != words.end(); ++it)
+            byPage.insert(QString::number(it.key()), SlideOcr::toJson(it.value()));
+        QSaveFile out(target);
+        if (out.open(QIODevice::WriteOnly)) {
+            out.write(QJsonDocument(QJsonObject{{"pages", byPage}}).toJson(QJsonDocument::Compact));
+            out.commit();
+        }
+        QMetaObject::invokeMethod(qApp, [self, id, deckId, file, words]() {
+            if (!self)
+                return;
+            self->m_ocrBusy = false;
+            self->m_ocrStatus.clear();
+            emit self->importingChanged();
+            self->m_ocrCache.remove(self->folder(id) + "/" + file);
+            // The slides get the text read on them (only those that had none).
+            QVariantMap w = self->load(id);
+            QVariantList decks = w.value("decks").toList();
+            for (QVariant &v : decks) {
+                QVariantMap deck = v.toMap();
+                if (deck.value("id").toString() != deckId)
+                    continue;
+                QVariantList slides = deck.value("slides").toList();
+                for (auto it = words.begin(); it != words.end(); ++it) {
+                    if (it.key() >= slides.size() || slideHasText(slides[it.key()]))
+                        continue;
+                    const Slides::Slide read = SlideOcr::toSlide(it.value());
+                    QVariantMap slide = slides[it.key()].toMap();
+                    const QVariantMap filled = read.toMap();
+                    slide["title"] = filled.value("title");
+                    slide["paragraphs"] = filled.value("paragraphs");
+                    slides[it.key()] = slide;
+                }
+                deck["slides"] = slides;
+                deck["ocr"] = file;
+                v = deck;
+            }
+            w["decks"] = decks;
+            self->save(id, w);
+            self->ocrNext();
+        });
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start(QThread::IdlePriority);
+}
+
+QVariantList Workspaces::ocrWords(const QString &id, const QString &deckId, int slide) {
+    QString file;
+    for (const QVariant &v : load(id).value("decks").toList())
+        if (v.toMap().value("id").toString() == deckId)
+            file = v.toMap().value("ocr").toString();
+    if (file.isEmpty())
+        return {};
+    const QString path = folder(id) + "/" + file;
+    if (!m_ocrCache.contains(path)) {
+        QFile f(path);
+        m_ocrCache.insert(path, f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject());
+    }
+    QVariantList out;
+    for (const SlideOcr::Word &w : SlideOcr::fromJson(m_ocrCache.value(path).value("pages").toObject().value(QString::number(slide)).toArray()))
+        out << QVariantMap{{"t", w.text}, {"x", w.box.x()}, {"y", w.box.y()}, {"w", w.box.width()}, {"h", w.box.height()}, {"line", w.line}};
+    return out;
 }
 
 void Workspaces::removeDeck(const QString &id, const QString &deckId) {
@@ -471,6 +616,8 @@ void Workspaces::removeDeck(const QString &id, const QString &deckId) {
         if (d.value("pdf").toString() != d.value("file").toString())
             QFile::remove(folder(id) + "/" + d.value("pdf").toString());
         QDir(folder(id) + "/media/" + deckId).removeRecursively();
+        if (!d.value("ocr").toString().isEmpty())
+            QFile::remove(folder(id) + "/" + d.value("ocr").toString());
         decks.removeAt(i);
         w["decks"] = decks;
         save(id, w);

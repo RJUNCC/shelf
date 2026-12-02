@@ -6,6 +6,7 @@ import QtQuick.Pdf
 import QtQuick.Shapes
 import "numbering.js" as Numbering
 import "studymatch.js" as Match
+import "slideselect.js" as SlideSelect
 
 // A learning workspace: a course's slides on the left, the slide in the
 // middle, and on the right the book sections it links to, sections Shelf
@@ -669,6 +670,13 @@ FocusScope {
             return
         const r = pdfGeometry.select(deck.pdfPath, slideIndex, from, to, unit)
         if (!r || !r.text) {
+            // A slide that is only a picture: the words OCR read on it.
+            const words = workspaces.ocrWords(workspaceId, deck.id, slideIndex)
+            const picked = words.length ? SlideSelect.select(words, from, to, unit) : null
+            if (picked) {
+                selection = picked
+                return
+            }
             if (unit !== "drag")
                 selection = null
             return
@@ -890,6 +898,12 @@ FocusScope {
                     text: workspaces.importing
                     opacity: 0.7
                     font.pixelSize: 12
+                }
+                ToolbarButton {
+                    iconName: "ask"
+                    label: qsTr("Ask")
+                    tip: qsTr("Ask about anything in this course; Shelf answers from your slides and books (Ctrl+Shift+K)")
+                    onClicked: win.openAsk()
                 }
                 ToolbarButton {
                     iconName: "notes"

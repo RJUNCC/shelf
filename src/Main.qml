@@ -189,6 +189,8 @@ ApplicationWindow {
     function openAiSettings() { settingsPopup.openAt("ai") }
     // Save a web article as a book (a link, or the clipboard's).
     function saveArticle(link) { articleDialog.openWith(link || "") }
+    // Ask Shelf, scoped to what's on screen.
+    function openAsk() { askPopup.openHere() }
 
     // The shelves, then the collections: what the chips and the side panel
     // list. EPUB and PDF only show when the library has both.
@@ -632,6 +634,11 @@ ApplicationWindow {
         PracticePopup { id: practicePopup }
         SortPopup { id: sortPopup }
         ArticleDialog { id: articleDialog }
+        AskPopup { id: askPopup }
+        Shortcut {
+            sequence: "Ctrl+Shift+K"
+            onActivated: win.openAsk()
+        }
         Shortcut {
             sequence: "Ctrl+Shift+O"
             onActivated: win.saveArticle("")

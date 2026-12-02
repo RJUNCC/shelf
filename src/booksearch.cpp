@@ -334,15 +334,15 @@ QVariantList BookSearch::find(const QList<Unit> &units, const QString &query, in
     return out;
 }
 
-QVariantList BookSearch::best(const QList<Unit> &units, const QString &question, int count) {
+QList<QPair<double, int>> BookSearch::rank(const QList<Unit> &units, const QString &question) {
     // BM25 over the units, with the question's meaningful words.
     QStringList terms;
     for (const QString &w : words(question))
         if (!stopwords().contains(w) && !terms.contains(w))
             terms << w;
-    QVariantList out;
+    QList<QPair<double, int>> scored;
     if (terms.isEmpty() || units.isEmpty())
-        return out;
+        return scored;
     QList<QStringList> unitWords;
     double totalLength = 0;
     QHash<QString, int> documentFrequency;
@@ -360,7 +360,6 @@ QVariantList BookSearch::best(const QList<Unit> &units, const QString &question,
     }
     const double average = std::max(1.0, totalLength / units.size());
     const double k1 = 1.4, b = 0.75;
-    QList<QPair<double, int>> scored;
     for (int i = 0; i < units.size(); ++i) {
         QHash<QString, int> frequency;
         for (const QString &w : std::as_const(unitWords[i]))
@@ -380,6 +379,12 @@ QVariantList BookSearch::best(const QList<Unit> &units, const QString &question,
             scored.append({score, i});
     }
     std::sort(scored.begin(), scored.end(), [](const auto &x, const auto &y) { return x.first > y.first; });
+    return scored;
+}
+
+QVariantList BookSearch::best(const QList<Unit> &units, const QString &question, int count) {
+    QVariantList out;
+    const QList<QPair<double, int>> scored = rank(units, question);
     for (int k = 0; k < scored.size() && out.size() < count; ++k) {
         const Unit &u = units[scored[k].second];
         out << QVariantMap{{"n", int(out.size()) + 1}, {"target", u.target}, {"label", u.label},

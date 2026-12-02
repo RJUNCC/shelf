@@ -307,6 +307,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 0
+            ToolCell { glyph: "✦"; tip: qsTr("Ask about anything you're studying (Ctrl+Shift+K)"); onClicked: win.openAsk() }
             ToolCell { glyph: "⌕"; tip: qsTr("Search all books (Ctrl+Shift+F)"); onClicked: win.openSearch() }
             ToolCell { glyph: "⁂"; tip: qsTr("Knowledge graph"); onClicked: win.openGraph("") }
             ToolCell {

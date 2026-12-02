@@ -27,6 +27,17 @@ An organized library and reader for EPUB and PDF books, built for Omarchy.
   names, whichever you choose. You see where every book would go and can
   change any before applying, with *Undo* after. Optionally, new books are
   sorted as you add them.
+- **Ask** (✦ in the panel, *Ask* in a workspace, or Ctrl+Shift+K): ask about
+  anything you're studying — "I don't really understand MapReduce". Shelf
+  looks through your books and slides (everything, one course, or one book),
+  explains with references to them, lists the passages worth reading (a click
+  opens the book or slide there), and suggests Wikipedia articles you can save
+  as books. Follow-up questions keep the conversation. Explanations need the
+  local AI; without it, Ask still finds the passages and articles.
+- **Slides that are only pictures** (photographed or scanned pages) are read
+  with Tesseract in the background, when it's installed: they get titles,
+  can be searched, explained and asked about, and their text can be selected
+  like any other slide's.
 - **Save web articles as books** (*Add books ▾ › Save a web article…*,
   Ctrl+Shift+O, or drop a link from your browser on the window): Shelf loads
   the page, keeps the article's text and pictures without ads or menus
@@ -251,6 +262,7 @@ place of OneDrive.
 | --- | --- | --- |
 | `Ctrl+O` | Add books | |
 | `Ctrl+Shift+O` | Save a web article | |
+| `Ctrl+Shift+K` | Ask about anything you're studying | |
 | `/` | Search | |
 | Arrows, `Enter` | Move between books, open one | Turn the page |
 | `PgUp` / `PgDn`, `Space` | | Turn the page |

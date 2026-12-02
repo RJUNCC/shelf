@@ -465,6 +465,7 @@ QStringList Round::deckFiles(const QJsonObject &deck) {
     };
     add(deck.value("file").toString());
     add(deck.value("pdf").toString());
+    add(deck.value("ocr").toString());
     for (const QJsonValue &slide : deck.value("slides").toArray())
         for (const QJsonValue &image : slide.toObject().value("images").toArray())
             add(image.toString());

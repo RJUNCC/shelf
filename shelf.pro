@@ -24,6 +24,8 @@ HEADERS += \
     src/sorter.h \
     src/articlebook.h \
     src/article.h \
+    src/slideocr.h \
+    src/asker.h \
     src/diagnostics.h \
     src/workspaces.h \
     src/updater.h \
@@ -62,6 +64,8 @@ SOURCES += \
     src/sorter.cpp \
     src/articlebook.cpp \
     src/article.cpp \
+    src/slideocr.cpp \
+    src/asker.cpp \
     src/diagnostics.cpp \
     src/workspaces.cpp \
     src/updater.cpp \

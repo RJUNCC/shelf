@@ -57,6 +57,8 @@ public:
     QList<Unit> units(const Book &book, const std::atomic_bool &cancel);
     static QVariantList find(const QList<Unit> &units, const QString &query, int limit);
     static QVariantList best(const QList<Unit> &units, const QString &question, int count);
+    // The units that match a question, best first: (score, index), BM25.
+    static QList<QPair<double, int>> rank(const QList<Unit> &units, const QString &question);
     static QList<Unit> epubUnits(const QString &path);
     static QString rangeText(const QList<Unit> &units, const QVariant &from, const QVariant &to);
 
