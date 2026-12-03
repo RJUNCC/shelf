@@ -8,7 +8,7 @@ import { graphDrive, localDrive } from './drive.js'
 
 const params = new URLSearchParams(location.search)
 const LOCAL = params.get('drive') === 'local'
-const VERSION = 'web-1'
+const VERSION = 'web-2'
 const KEEP_RECENT = 5                 // books kept downloaded without asking
 const COLORS = ['#3b4a6b', '#5b3b6b', '#6b3b4a', '#3b6b5b', '#6b5b3b', '#3b5b6b', '#4a6b3b', '#6b4a3b']
 
@@ -354,16 +354,30 @@ function toast(text) {
 
 // ---------- books on the phone ----------
 
+// The book's bytes, from the phone if it has them, else from OneDrive.
+// A saved copy is read into memory straight away: Safari keeps saved files
+// on disk, and a Blob read from IndexedDB stops working once that record is
+// rewritten or deleted (which made a book open once and then never again).
 async function download(b, onProgress) {
     if (!b.blob) throw new Error('This book isn’t in the Shelf folder yet.')
     const have = await Store.get('files', b.blob)
-    if (have) return have.blob
+    if (have) {
+        try {
+            return new Blob([await have.blob.arrayBuffer()], { type: have.blob.type })
+        } catch (error) {
+            // The phone's copy can't be read; fetch it again.
+            await Store.del('files', b.blob)
+            state.downloaded.delete(b.blob)
+            if (!navigator.onLine) throw new Error('The copy on this phone couldn’t be read. Connect to the internet to download it again.')
+        }
+    }
     if (!navigator.onLine) throw new Error('This book isn’t on your phone yet, and you’re offline.')
     const items = await state.folder.drive.list('files')
     const item = items.find(i => i.name === b.blob)
     if (!item) throw new Error('The book’s file hasn’t reached OneDrive yet. Try again in a minute.')
     const blob = await state.folder.drive.readBlob(item, onProgress)
     await Store.put('files', b.blob, { blob, size: blob.size, used: Date.now() })
+    await touch(b.blob)
     state.downloaded.add(b.blob)
     makeCover(b, blob)
     return blob
@@ -378,20 +392,31 @@ async function makeCover(b, blob) {
     state.covers.set(b.cid, URL.createObjectURL(picture))
 }
 
+// When each downloaded book was last opened, kept apart from the books so
+// opening one never rewrites its saved file (see download()).
+async function touch(name) {
+    const used = (await Store.get('kv', 'used')) ?? {}
+    used[name] = Date.now()
+    await Store.put('kv', 'used', used)
+}
+
 // Books not opened for a while go, unless kept; the last few stay.
 async function tidyDownloads() {
+    const used = (await Store.get('kv', 'used')) ?? {}
     const kept = new Set((state.settings.kept ?? []).map(cid => Books.book(state.folder, cid)?.blob).filter(Boolean))
     const recent = new Set(Books.books(state.folder).sort((a, b) => b.lastOpened - a.lastOpened)
         .slice(0, KEEP_RECENT).map(b => b.blob))
     const live = new Set(Books.books(state.folder).map(b => b.blob))
     for (const name of await Store.keys('files')) {
         if (kept.has(name) || recent.has(name)) continue
-        const f = await Store.get('files', name)
-        if (!live.has(name) || Date.now() - (f?.used ?? 0) > 30 * 86400e3) {
+        const last = used[name] ?? (await Store.get('files', name))?.used ?? 0
+        if (!live.has(name) || Date.now() - last > 30 * 86400e3) {
             await Store.del('files', name)
             state.downloaded.delete(name)
+            delete used[name]
         }
     }
+    await Store.put('kv', 'used', used)
 }
 
 // ---------- reading ----------
@@ -409,8 +434,7 @@ async function openBook(cid, { quiet = false } = {}) {
         if (!quiet) toast(error.message)
         return
     }
-    const f = await Store.get('files', b.blob)
-    if (f) Store.put('files', b.blob, { ...f, used: Date.now() })
+    await touch(b.blob)
     Books.markOpened(state.folder, cid)
     changed()
     await Store.put('kv', 'openBook', cid)
