@@ -17,8 +17,15 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Install build dependencies
+        # Built from Omarchy's mirror, which trails Arch by a few weeks. Shelf
+        # runs on the Qt it was built with or newer, so a package built
+        # against the older Qt installs on Omarchy and on plain Arch alike;
+        # one built against Arch's newest Qt is refused on Omarchy until its
+        # mirror catches up. -Syuu moves the image back to that mirror's
+        # versions (glibc and gcc-libs too).
         run: |
-          pacman -Syu --noconfirm --needed git curl qt6-base qt6-declarative qt6-wayland qt6-webengine \
+          echo 'Server = https://stable-mirror.omarchy.org/$repo/os/$arch' > /etc/pacman.d/mirrorlist
+          pacman -Syuu --noconfirm --needed git curl qt6-base qt6-declarative qt6-wayland qt6-webengine \
             qt6-webchannel qt6-svg zlib xdg-desktop-portal
       - uses: actions/checkout@v4
       - name: Check the version matches the tag
