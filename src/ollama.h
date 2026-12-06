@@ -87,9 +87,12 @@ public:
     Q_INVOKABLE void refresh();
 
     // One question with an answer in the JSON shape `schema`. `done` gets
-    // the answer, or an empty answer and the reason.
+    // the answer, or an empty answer and the reason. The answer stops after
+    // `maxTokens`: a model that starts repeating itself would otherwise
+    // write until the request times out. The reply can be aborted.
     using Reply = std::function<void(const QString &answer, const QString &error)>;
-    void ask(const QString &system, const QString &prompt, const QJsonObject &schema, const Reply &done);
+    QNetworkReply *ask(const QString &system, const QString &prompt, const QJsonObject &schema, const Reply &done,
+                       int maxTokens = 4096);
 
     // Streams a plain-text (Markdown) answer: `chunk` gets each piece as the
     // model writes it, `done` the whole answer or the reason it stopped.
@@ -106,7 +109,7 @@ signals:
     void pullChanged();
 
 private:
-    void post(const QString &path, const QJsonObject &body, const Reply &done, bool retried);
+    QNetworkReply *post(const QString &path, const QJsonObject &body, const Reply &done, bool retried);
     QJsonObject options(const QJsonObject &extra = {}) const;
     void setStatus(const QString &status);
 

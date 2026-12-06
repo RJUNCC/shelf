@@ -120,6 +120,21 @@ QHash<QString, int> vocabulary(const QStringList &pages);
 // "Chapter 1: …", "1.3 …", ready for the outline.
 QVariantList printedOutline(const QStringList &pages);
 
+// The outline read from a printed table of contents with page numbers
+// ("3.2.2. Creating Tracks . . . 58"), placed with the book's page-number
+// offset. Depth follows the numbering ("3.2.2." is two levels down). Each
+// entry is checked against its page, and nearby pages when the printed
+// number is a page out; empty unless most titles are found where the
+// contents says, so a garbled contents never gives a wrong outline.
+// How deep a numbered heading sits: "3." is 0, "3.2" is 1, "3.2.2." is 2
+// (at most 4); -1 when the heading is not numbered that way.
+int numberedDepth(const QString &label);
+// Outline entries with numbered labels put at their number's depth, so
+// "0.2" and "0.3" always sit under "0." whatever the model said.
+QVariantList depthsFromNumbers(const QVariantList &entries);
+
+QVariantList contentsOutline(const QStringList &pages, const QList<int> &contentsPages, int offset);
+
 // Whether two headings are the same one, one perhaps missing its label
 // ("Biochemistry" and "Chapter 4 Biochemistry").
 bool sameHeading(const QString &a, const QString &b);

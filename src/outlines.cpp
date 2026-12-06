@@ -3,6 +3,8 @@
 #include "booktext.h"
 #include "ollama.h"
 
+#include <QNetworkReply>
+
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -186,6 +188,16 @@ void Outlines::textReady(const QString &bookId, const QStringList &pages, const 
         setStatus(bookId, "done", 1, 1);
         return;
     }
+    // A printed contents with page numbers is the outline; when its titles
+    // are found on their pages, no model is needed.
+    const int offset = BookText::pageNumberOffset(pages);
+    const QList<int> contentsPages = BookText::contentsPages(pages);
+    if (const QVariantList listed = BookText::contentsOutline(pages, contentsPages, offset); !listed.isEmpty()) {
+        save(bookId, listed, true);
+        m_jobs.remove(bookId);
+        setStatus(bookId, "done", 1, 1);
+        return;
+    }
     job->pages = pages;
     job->headings = headings;
     job->repeated = BookText::repeatedHeadings(headings);
@@ -196,11 +208,10 @@ void Outlines::textReady(const QString &bookId, const QStringList &pages, const 
         job->vocabulary = BookText::vocabulary(pages);
     job->heads = BookText::runningHeads(pages);
 
-    const int offset = BookText::pageNumberOffset(pages);
     job->hasOffset = offset != INT_MIN;
     job->offset = job->hasOffset ? offset : 0;
     QStringList contents;
-    job->contentsPages = BookText::contentsPages(pages);
+    job->contentsPages = contentsPages;
     for (int i : std::as_const(job->contentsPages))
         contents << pages[i];
     job->parts = BookText::contentsParts(contents.join('\n'), job->title);
@@ -318,17 +329,19 @@ void Outlines::nextBatch(const QString &bookId) {
         found.erase(std::remove_if(found.begin(), found.end(), [&](const QVariant &v) {
             return job->contentsPages.contains(v.toMap()["target"].toInt());
         }), found.end());
-        job->entries = BookText::tidyEntries(BookText::mergeEntries(job->entries, found), job->heads, job->title,
-                                             job->parts, job->pages);
+        job->entries = BookText::depthsFromNumbers(BookText::tidyEntries(
+            BookText::mergeEntries(job->entries, found), job->heads, job->title, job->parts, job->pages));
         self->save(bookId, job->entries, false);
         ++job->batch;
         self->nextBatch(bookId);
     };
     const QString text = prompt(*job, first, last);
+    // Thirty pages hold a few dozen headings at most; a longer answer means
+    // the model is repeating itself, and what it wrote so far is kept.
     if (m_ask)
         m_ask(systemPrompt, text, entriesSchema(), done);
     else
-        m_ollama->ask(systemPrompt, text, entriesSchema(), done);
+        job->reply = m_ollama->ask(systemPrompt, text, entriesSchema(), done, 2048);
 }
 
 void Outlines::cancel(const QString &bookId) {
@@ -336,6 +349,9 @@ void Outlines::cancel(const QString &bookId) {
     if (!job)
         return;
     *job->cancelled = true;
+    // Stop the model too, or a rebuild waits behind the old question.
+    if (job->reply)
+        job->reply->abort();
     if (!job->entries.isEmpty())
         save(bookId, job->entries, false);
     setStatus(bookId, "idle");

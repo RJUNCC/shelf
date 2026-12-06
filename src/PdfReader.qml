@@ -312,6 +312,10 @@ FocusScope {
     PdfBookmarkModel {
         id: bookmarks
         document: doc
+        // The model fills in after the document says it is ready, so read
+        // it again then; reading only at Ready finds no bookmarks and falls
+        // back to the AI outline.
+        onModelReset: reader.pdfEntries = reader.flattenBookmarks()
     }
 
     PdfSearchModel {
@@ -341,6 +345,12 @@ FocusScope {
             }
         }
         walk(bookmarks.index(-1, -1), 0)
+        // Bookmarks that are only the names of PDFs merged into this one
+        // ("14.01SC Cover Updated.pdf"), or a couple of entries for a whole
+        // book, are not an outline: leave room for one built from the book.
+        const real = out.filter(e => !/\.pdf$/i.test(String(e.label || "").trim()))
+        if (real.length === 0 || (real.length < 3 && doc.pageCount > 100))
+            return []
         return out
     }
 

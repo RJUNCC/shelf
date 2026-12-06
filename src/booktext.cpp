@@ -321,28 +321,52 @@ QList<int> contentsPages(const QStringList &pages) {
     auto listing = [&](const QString &text, double numbered, double entries) {
         return numberedShare(text) >= numbered || entryShare(text) >= entries;
     };
+    // Some books never print the word: their contents is only page after
+    // page of "3.2.2. Creating Tracks . . . . . 58".
+    static const QRegularExpression leader(R"((\.\s?){4,}\s*\d{1,4}$)");
+    auto leaders = [](const QString &text) {
+        const QStringList lines = nonEmptyLines(text);
+        int count = 0;
+        for (const QString &line : lines)
+            if (leader.match(line).hasMatch())
+                ++count;
+        return count >= 10 && count * 2 >= lines.size();
+    };
+    // A long manual's contents can run to twenty pages.
+    auto run = [&](int i) {
+        QList<int> out{i};
+        for (int j = i + 1; j < pages.size() && out.size() < 30 && (listing(pages[j], 0.25, 0.3) || leaders(pages[j])); ++j)
+            out << j;
+        return out;
+    };
     const int scan = std::min<qsizetype>(40, pages.size());
     for (int i = 0; i < scan; ++i) {
         const QStringList head = nonEmptyLines(pages[i]).mid(0, 6);
-        if (!head.join(' ').contains("contents", Qt::CaseInsensitive) || !listing(pages[i], 0.2, 0.2))
-            continue;
-        QList<int> out{i};
-        for (int j = i + 1; j < pages.size() && out.size() < 12 && listing(pages[j], 0.25, 0.3); ++j)
-            out << j;
-        return out;
+        if (head.join(' ').contains("contents", Qt::CaseInsensitive) && listing(pages[i], 0.2, 0.2))
+            return run(i);
     }
+    for (int i = 0; i < scan; ++i)
+        if (leaders(pages[i]))
+            return run(i);
     return {};
 }
 
 QList<ContentsLine> contentsLines(const QString &contentsText, int pageCount) {
     // A title, then dot leaders or OCR noise, then the page number.
     static const QRegularExpression line(R"(^(.*?[A-Za-z].*?)[\s.·…_\-,:;|'"‘’“”]*(\d{1,4})$)");
+    static const QRegularExpression numbered(R"(^\d+(\.\d+)*\.?\s)");
     QList<ContentsLine> out;
+    QString pending;   // a long title's first line, waiting for the line with its page
     for (const QString &text : nonEmptyLines(contentsText)) {
         const auto m = line.match(text);
-        if (!m.hasMatch())
+        if (!m.hasMatch()) {
+            pending = numbered.match(text).hasMatch() ? text : QString();
             continue;
-        const QString title = m.captured(1).trimmed();
+        }
+        QString title = m.captured(1).trimmed();
+        if (!pending.isEmpty() && !numbered.match(title).hasMatch())
+            title = pending + ' ' + title;
+        pending.clear();
         const int page = m.captured(2).toInt();
         if (letterCount(title) < 3 || page <= 0 || page > pageCount)
             continue;
@@ -391,7 +415,16 @@ QVariantList parseEntries(const QByteArray &json, int pageCount) {
         if (body.endsWith("```"))
             body.chop(3);
     }
-    const QJsonValue entries = QJsonDocument::fromJson(body).object().value("entries");
+    QJsonParseError error;
+    QJsonDocument document = QJsonDocument::fromJson(body, &error);
+    // An answer cut off at its length limit still holds every entry before
+    // the last one it started.
+    if (error.error != QJsonParseError::NoError) {
+        const qsizetype end = body.lastIndexOf('}');
+        if (end > 0)
+            document = QJsonDocument::fromJson(body.left(end + 1) + "]}");
+    }
+    const QJsonValue entries = document.object().value("entries");
     QVariantList out;
     for (const QJsonValue &value : entries.toArray()) {
         const QJsonObject e = value.toObject();
@@ -1149,6 +1182,87 @@ QString correctWords(const QString &title, const QHash<QString, int> &vocabulary
     return out;
 }
 } // namespace
+
+int numberedDepth(const QString &label) {
+    // "12." alone is a chapter only with a title after it; "1.5 m" is not a heading number.
+    static const QRegularExpression number(R"(^(\d{1,3}(?:\.\d{1,3})*)\.?\s+\p{L})");
+    const auto m = number.match(label.trimmed());
+    if (!m.hasMatch())
+        return -1;
+    return std::min<int>(int(m.captured(1).count('.')), 4);
+}
+
+QVariantList depthsFromNumbers(const QVariantList &entries) {
+    // Only when the book numbers its sections: a lone "1984 Revisited" is
+    // not section 1984.
+    int dotted = 0;
+    for (const QVariant &v : entries)
+        dotted += numberedDepth(v.toMap()["label"].toString()) > 0;
+    if (dotted < 3)
+        return entries;
+    QVariantList out;
+    for (const QVariant &v : entries) {
+        QVariantMap e = v.toMap();
+        if (const int depth = numberedDepth(e["label"].toString()); depth >= 0) {
+            e["depth"] = depth;
+            e["level"] = depth;
+        }
+        out << e;
+    }
+    return out;
+}
+
+QVariantList contentsOutline(const QStringList &pages, const QList<int> &contentsPages, int offset) {
+    if (contentsPages.isEmpty() || offset == INT_MIN)
+        return {};
+    QStringList contents;
+    for (int i : contentsPages)
+        contents << pages[i];
+    const QList<ContentsLine> lines = contentsLines(contents.join('\n'), int(pages.size()));
+    if (lines.size() < 8)
+        return {};
+    static const QRegularExpression number(R"(^(\d+(?:\.\d+)*)\.?\s+)");
+    QHash<int, QString> pageText;
+    auto onPage = [&](int page, const QString &title) {
+        if (page < 0 || page >= pages.size() || contentsPages.contains(page))
+            return false;
+        auto it = pageText.find(page);
+        if (it == pageText.end())
+            it = pageText.insert(page, normalized(pages[page]));
+        return it->contains(title);
+    };
+    QVariantList out;
+    int found = 0, previous = -1;
+    for (const ContentsLine &line : lines) {
+        QString title = line.title;
+        // "0. Welcome", "3.2.2. Creating Tracks": the numbering gives depth.
+        const int depth = std::max(0, numberedDepth(title));
+        QString bare = title;
+        if (const auto m = number.match(title); m.hasMatch())
+            bare = title.mid(m.capturedLength());
+        int page = line.printedPage + offset;
+        const QString key = normalized(bare);
+        bool seen = false;
+        for (int delta : {0, 1, -1, 2}) {
+            if (!key.isEmpty() && onPage(page + delta, key)) {
+                page += delta;
+                seen = true;
+                break;
+            }
+        }
+        found += seen;
+        if (page < 0 || page >= pages.size())
+            continue;
+        // Contents run in page order; a line that goes back was misread.
+        if (page < previous)
+            continue;
+        previous = page;
+        out << QVariantMap{{"label", title}, {"depth", depth}, {"target", page}};
+    }
+    if (out.size() < 8 || found * 10 < int(lines.size()) * 7)
+        return {};
+    return out;
+}
 
 QVariantList printedOutline(const QStringList &pages) {
     // Page labels: "1-5" or "12 – 3" at the start or end of a header or

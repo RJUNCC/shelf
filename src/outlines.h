@@ -4,6 +4,7 @@
 #include <QSet>
 #include <QJsonObject>
 #include <QObject>
+#include <QPointer>
 #include <QStringList>
 #include <QVariant>
 #include <atomic>
@@ -11,6 +12,7 @@
 #include <memory>
 
 class Ollama;
+class QNetworkReply;
 
 // Outlines made by a local model for PDFs that have none, such as scans.
 // A book's pages are read on a worker thread (with OCR for pages that are
@@ -73,6 +75,7 @@ private:
         QVariantList entries;
         QVariantMap status;
         std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool>(false);
+        QPointer<QNetworkReply> reply;   // the question the model is answering now
     };
 
     void setStatus(const QString &bookId, const QString &state, int done = 0, int total = 0,

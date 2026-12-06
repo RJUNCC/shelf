@@ -1627,6 +1627,91 @@ private slots:
                  (QStringList{"Part 1: Basics", "1  Rivers", "1.1  Sources", "2  Mountains", "Part 2: More", "3  Deserts"}));
     }
 
+    void printedChapterNumbersAreKept() {
+        QFile file(QStringLiteral(SOURCE_DIR) + "/numbering.js");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QString script = QString::fromUtf8(file.readAll());
+        script.remove(".pragma library");
+        QJSEngine engine;
+        engine.evaluate(script);
+        const QJSValue out = engine.globalObject().property("labelled").call({engine.toScriptValue(
+            QJsonDocument::fromJson(R"([{"label":"0. Welcome","depth":0,"target":17},
+                                        {"label":"0.2. The Dashboard","depth":1,"target":21},
+                                        {"label":"1. Concepts","depth":0,"target":38},
+                                        {"label":"1984 Revisited","depth":0,"target":40}])").toVariant())});
+        QStringList labels;
+        for (int i = 0; i < out.property("length").toInt(); ++i)
+            labels << out.property(i).property("label").toString();
+        // "0." stays chapter 0, not chapter 1; a year is not a chapter number.
+        QCOMPARE(labels, (QStringList{"0  Welcome", "0.2  The Dashboard", "1  Concepts", "2  1984 Revisited"}));
+    }
+
+    void outlineFromPrintedContents() {
+        // Pages 0-1: a contents with dot leaders and no "Contents" heading;
+        // printed page N is book page N + 2.
+        QStringList pages{"BOOK TITLE", ""};
+        const QStringList titles{"0. Welcome to the Studio", "0.1. The Dashboard", "0.1.1. User Tab",
+                                 "0.2. Document Conventions", "1. Studio Concepts", "1.1. Top-Level Concepts",
+                                 "1.2. A Matter of Timing", "2. The Window", "2.1. The Window Header",
+                                 "2.1.1. Project Tabs Section"};
+        QString contents;
+        for (int i = 0; i < titles.size(); ++i)
+            contents += titles[i] + " . . . . . . . . . . . . " + QString::number(i * 2 + 1) + "\n";
+        pages[0] = "iii\n" + contents + "0.3. A Long Title That\nRuns Over Two Lines . . . . . . . . . 21\n";
+        pages[1] = "iv\n" + contents;
+        for (int printed = 1; printed <= 24; ++printed) {
+            QString body = QStringLiteral("STUDIO GUIDE\n%1\nSome ordinary words about the studio.").arg(printed);
+            const int index = (printed - 1) / 2;
+            if (printed % 2 == 1 && index < titles.size())
+                body += "\n" + titles[index] + "\nMore text follows here.";
+            if (printed == 21)
+                body += "\n0.3. A Long Title That Runs Over Two Lines";
+            pages << body;
+        }
+        const QList<int> contentsPages = BookText::contentsPages(pages);
+        QCOMPARE(contentsPages, (QList<int>{0, 1}));
+        const QVariantList outline = BookText::contentsOutline(pages, contentsPages, BookText::pageNumberOffset(pages));
+        QVERIFY(outline.size() >= titles.size());
+        QCOMPARE(outline[0].toMap()["label"].toString(), QString("0. Welcome to the Studio"));
+        QCOMPARE(outline[0].toMap()["target"].toInt(), 2);
+        QCOMPARE(outline[1].toMap()["depth"].toInt(), 1);
+        QCOMPARE(outline[2].toMap()["depth"].toInt(), 2);
+        QCOMPARE(outline[4].toMap()["depth"].toInt(), 0);
+        bool joined = false;
+        for (const QVariant &v : outline)
+            joined |= v.toMap()["label"].toString() == "0.3. A Long Title That Runs Over Two Lines";
+        QVERIFY(joined);
+        // Titles that are not on their pages give no outline at all.
+        QStringList blank = pages;
+        for (int i = 2; i < blank.size(); ++i)
+            blank[i] = QStringLiteral("STUDIO GUIDE\n%1\nOther words.").arg(i - 1);
+        QVERIFY(BookText::contentsOutline(blank, contentsPages, BookText::pageNumberOffset(blank)).isEmpty());
+    }
+
+    void numberedHeadingsNestByTheirNumbers() {
+        QCOMPARE(BookText::numberedDepth("0. Welcome"), 0);
+        QCOMPARE(BookText::numberedDepth("0.2. The Dashboard"), 1);
+        QCOMPARE(BookText::numberedDepth("0.2.2.4 Shortcuts"), 3);
+        QCOMPARE(BookText::numberedDepth("1984 Revisited"), -1);
+        QCOMPARE(BookText::numberedDepth("1.5 m of cable"), 1);   // only trusted when many entries are numbered
+        const QVariantList fixed = BookText::depthsFromNumbers({
+            QVariantMap{{"label", "0.2. The Dashboard"}, {"depth", 0}, {"target", 5}},
+            QVariantMap{{"label", "0.2.2.4. Shortcuts Settings"}, {"depth", 0}, {"target", 9}},
+            QVariantMap{{"label", "0.3. Document Conventions"}, {"depth", 2}, {"target", 12}},
+            QVariantMap{{"label", "Bitwig Studio 4.3.9"}, {"depth", 2}, {"target", 1}}});
+        QCOMPARE(fixed[0].toMap()["depth"].toInt(), 1);
+        QCOMPARE(fixed[1].toMap()["depth"].toInt(), 3);
+        QCOMPARE(fixed[2].toMap()["depth"].toInt(), 1);
+        QCOMPARE(fixed[3].toMap()["depth"].toInt(), 2);
+    }
+
+    void cutOffModelAnswersKeepTheirEntries() {
+        const QVariantList entries = BookText::parseEntries(
+            R"({"entries":[{"title":"One","page":1,"level":0},{"title":"Two","page":3,"level":1},{"title":"Thr)", 10);
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries[1].toMap()["label"].toString(), QString("Two"));
+    }
+
     void pdfDoubleClickFindsEveryWord() {
         QTemporaryDir dir;
         const QString pdf = writeBookPdf(dir.filePath("words.pdf"),

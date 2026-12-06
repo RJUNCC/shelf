@@ -200,10 +200,11 @@ void Ollama::refresh() {
     });
 }
 
-void Ollama::ask(const QString &system, const QString &prompt, const QJsonObject &schema, const Reply &done) {
+QNetworkReply *Ollama::ask(const QString &system, const QString &prompt, const QJsonObject &schema, const Reply &done,
+                           int maxTokens) {
     if (m_model.isEmpty()) {
         done({}, tr("No model is installed in Ollama."));
-        return;
+        return nullptr;
     }
     const QJsonObject body{
         {"model", m_model},
@@ -211,14 +212,14 @@ void Ollama::ask(const QString &system, const QString &prompt, const QJsonObject
         // Thinking out loud is slow and the answer is all Shelf needs.
         {"think", false},
         {"format", schema},
-        {"options", options({{"temperature", 0.1}, {"num_ctx", 8192}})},
+        {"options", options({{"temperature", 0.1}, {"num_ctx", 8192}, {"num_predict", maxTokens}})},
         {"messages", QJsonArray{QJsonObject{{"role", "system"}, {"content", system}},
                                 QJsonObject{{"role", "user"}, {"content", prompt}}}},
     };
-    post("/api/chat", body, done, false);
+    return post("/api/chat", body, done, false);
 }
 
-void Ollama::post(const QString &path, const QJsonObject &body, const Reply &done, bool retried) {
+QNetworkReply *Ollama::post(const QString &path, const QJsonObject &body, const Reply &done, bool retried) {
     QNetworkRequest request(QUrl(m_url + path));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     // Loading a model the first time can take a while.
@@ -252,6 +253,7 @@ void Ollama::post(const QString &path, const QJsonObject &body, const Reply &don
         checkResidency();
         done(content, {});
     });
+    return reply;
 }
 
 QNetworkReply *Ollama::stream(const QString &system, const QString &prompt, const Chunk &chunk, const Reply &done) {

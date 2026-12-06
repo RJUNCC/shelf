@@ -53,12 +53,19 @@ function labelled(entries) {
             inChapter = false
         } else if (e.depth === chapterDepth) {
             var m = chapterPattern.exec(label)
-            chapter = m ? parseInt(m[1]) : chapter + 1
+            // "0. Welcome": a printed chapter number (with its dot, so a
+            // title like "1984 Revisited" is not chapter 1984) is kept.
+            var own = m ? null : /^(\d{1,3})\.\s+/.exec(label)
+            chapter = m ? parseInt(m[1]) : own ? parseInt(own[1]) : chapter + 1
             prefix = String(chapter)
             counters = []
             inChapter = true
-            // "Chapter 14: …" already says its number.
-            if (!m) {
+            if (own) {
+                result.number = own[1]
+                result.title = label.slice(own[0].length)
+                result.label = result.number + "  " + result.title
+            } else if (!m) {
+                // "Chapter 14: …" already says its number.
                 result.number = prefix
                 result.label = prefix + "  " + label
             }
